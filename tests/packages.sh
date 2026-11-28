@@ -54,6 +54,10 @@ check "nxd-update is executable" grep -q '^-rwxr-xr-x .*\./usr/bin/nxd-update$' 
 check_not "...and in a user's PATH, not in /usr/sbin" grep -q '\./usr/sbin/' <<< "$(dpkg-deb -c "${COMMON}")"
 check "the session's step is executable" grep -q '^-rwxr-xr-x .*\./etc/retrobox/session.d/50-nxd-emulationstation$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the compositor sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-picom$' <<< "$(dpkg-deb -c "${RETRO}")"
+check "the lock screen's sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-lockscreen$' <<< "$(dpkg-deb -c "${RETRO}")"
+check "the lock screen's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/share/nxd/retrobox/lock-screen$' <<< "$(dpkg-deb -c "${RETRO}")"
+check "the lock screen's switch is a conffile" \
+    grep -qx '/etc/default/nxd-lockscreen' <<< "$(dpkg-deb --ctrl-tarfile "${RETRO}" | tar -xO ./conffiles)"
 check "the Capture button's step is executable" grep -q '^-rwxr-xr-x .*\./etc/retrobox/session.d/60-nxd-capture-button$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the Capture button's program is executable" grep -q '^-rwxr-xr-x .*\./usr/share/nxd/retrobox/capture-button$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the power button's step is executable" grep -q '^-rwxr-xr-x .*\./etc/retrobox/session.d/61-nxd-power-button$' <<< "$(dpkg-deb -c "${RETRO}")"

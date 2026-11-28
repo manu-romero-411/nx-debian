@@ -282,6 +282,21 @@ check "the sleep hook closes the compositor and reopens it at the resume" bash -
         ! ls ${tmp}/state/nxd-picom.* > /dev/null 2>&1
     "
 ' _ "${PMHOOK}"
+# the overlay as a lock screen at the resume: a hook that records the input
+# daemon before the suspend and a helper, run as the user, that asks the daemon
+# to open the overlay (SIGUSR1 toggles: it must never close an open one)
+LSHOOK="${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/systemd/system-sleep/nxd-lockscreen"
+LSHELP="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/lock-screen"
+check "the lock screen's hook and helper are executable" bash -c 'test -x "$1" && test -x "$2"' _ "${LSHOOK}" "${LSHELP}"
+check "the lock screen's hook and helper are valid shell" bash -c 'bash -n "$1" && sh -n "$2"' _ "${LSHOOK}" "${LSHELP}"
+check "the lock screen is on by default" grep -qx 'NXD_LOCKSCREEN=yes' \
+    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/default/nxd-lockscreen"
+check "the hook reopens nothing in the suspend's own cgroup (transient unit)" grep -q -- '--unit=nxd-lockscreen-resume' "${LSHOOK}"
+check "the helper never closes an open overlay (checks its lock)" grep -qF 'flock -n -s "${runtime}/overlay.lock"' "${LSHELP}"
+check "the helper only signals retrobox-inputd" grep -qF '!= retrobox-inputd' "${LSHELP}"
+
+check "the lock screen opens the overlay once at the resume, never closes it" \
+    bash "${NXD_ROOT}/tests/lockscreen.sh"
 ESSET="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg"
 check "the theme's text is 125 %, for a small screen" grep -q 'name="FontScale" value="1.25"' "${ESSET}"
 check "the menus' text is 125 %" grep -q 'name="MenuFontScale" value="1.25"' "${ESSET}"

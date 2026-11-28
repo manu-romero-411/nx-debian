@@ -1,0 +1,4 @@
+# Retrobox's overlay as a lock screen (nxd-retrobox): at the resume from a
+# suspend the overlay opens by itself (/usr/lib/systemd/system-sleep/nxd-lockscreen).
+# "no" leaves the console as it was before the suspend.
+NXD_LOCKSCREEN=yes

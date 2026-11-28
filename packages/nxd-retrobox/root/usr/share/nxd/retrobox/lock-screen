@@ -1,0 +1,69 @@
+#!/bin/sh
+# Opens Retrobox's overlay at the resume from a suspend, as a lock screen.
+# Started by /usr/lib/systemd/system-sleep/nxd-lockscreen (nxd-retrobox) in a
+# transient service, as the user that runs Retrobox and with the environment
+# of its input daemon.
+#
+# It never closes anything: the daemon's SIGUSR1 (what `retrobox-overlay`
+# sends) opens the overlay when it is closed and closes it when it is open, so
+# this checks the overlay's lock first and does nothing if the overlay is
+# already on the screen (the user went to sleep from it, say).
+#
+#   NXD_LOCK_PICOM=1   picom ran before the suspend: wait for it to be back
+#                      (the overlay's dim is the compositor's) up to
+#                      NXD_LOCK_WAIT seconds (8)
+#   NXD_LOCK_SETTLE    seconds of grace after picom (or, with none, after the
+#                      resume) for the display to be drawing again (0.5 / 1.5)
+#   NXD_LOCK_DRY=1     tests: say what it would do, send nothing
+set -eu
+
+PROC="${NXD_LOCK_PROC:-/proc}"
+runtime="${RETROBOX_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/retrobox}"
+log() { echo "lock-screen: $*" >&2; }
+
+picom_running() {
+    for comm in "${PROC}"/[0-9]*/comm; do
+        [ "$(cat "${comm}" 2> /dev/null)" = picom ] || continue
+        grep -q '^State:[[:space:]]*Z' "$(dirname "${comm}")/status" 2> /dev/null && continue
+        return 0
+    done
+    return 1
+}
+
+if [ "${NXD_LOCK_PICOM:-0}" = 1 ]; then
+    waited=0
+    # in tenths of a second
+    limit=$((${NXD_LOCK_WAIT:-8} * 10))
+    until picom_running; do
+        [ "${waited}" -ge "${limit}" ] && { log "picom did not come back: opening anyway"; break; }
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+    sleep "${NXD_LOCK_SETTLE:-0.5}"
+else
+    sleep "${NXD_LOCK_SETTLE:-1.5}"
+fi
+
+# the daemon: the pid in its lock, which must be retrobox-inputd
+pid="$(cat "${runtime}/inputd.lock" 2> /dev/null || true)"
+case "${pid}" in
+'' | *[!0-9]*) log "no input daemon: Retrobox is not running"; exit 0 ;;
+*) ;;
+esac
+if [ "$(cat "${PROC}/${pid}/comm" 2> /dev/null || true)" != retrobox-inputd ]; then
+    log "pid ${pid} is not retrobox-inputd"
+    exit 0
+fi
+
+# the overlay's lock is held (exclusive flock) for as long as it is on screen
+if [ -e "${runtime}/overlay.lock" ] && ! flock -n -s "${runtime}/overlay.lock" true 2> /dev/null; then
+    log "the overlay is open already"
+    exit 0
+fi
+
+if [ "${NXD_LOCK_DRY:-0}" = 1 ]; then
+    log "would open the overlay (daemon ${pid})"
+    exit 0
+fi
+log "opening the overlay (daemon ${pid})"
+kill -USR1 "${pid}"

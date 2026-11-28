@@ -50,4 +50,25 @@ if [ "${1:-}" = configure ] && [ ! -e "${rule}" ] && [ -n "${user}" ] &&
     retrobox-polkit-rule "${user}" > "${rule}"
     chmod 644 "${rule}"
 fi
+
+# The CPU governor: nxd-governor.service is enabled by a link in the package
+# (multi-user.target.wants), so it applies at the next boot by itself; on a
+# console that is running, the update applies it now. Not in a chroot (the
+# image build): there is no systemd to ask, and the boot does it.
+if [ "${1:-}" = configure ] && [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload > /dev/null || true
+    deb-systemd-invoke restart nxd-governor.service > /dev/null || true
+fi
+
+# The SD card's read-ahead (60-nxd-sdcard.rules) and the sysctl
+# (90-nxd-retrobox.conf) apply at boot; on a console that is running, the
+# update applies them now.
+if [ "${1:-}" = configure ] && [ -d /run/systemd/system ]; then
+    systemctl restart systemd-sysctl.service > /dev/null 2>&1 || true
+    if command -v udevadm > /dev/null 2>&1; then
+        udevadm control --reload > /dev/null 2>&1 || true
+        udevadm trigger --action=change --subsystem-match=block \
+            --sysname-match='mmcblk[0-9]' > /dev/null 2>&1 || true
+    fi
+fi
 exit 0

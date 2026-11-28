@@ -38,6 +38,8 @@ jobs:
         run: .github/scripts/ci-scripts-test.sh
       - name: SD card partition
         run: tests/sdcard.sh
+      - name: CPU governor (fake sysfs)
+        run: tests/governor.sh
       - name: nx-debian's packages and nxd-update (fake GitHub API)
         run: tests/packages.sh
       - name: switch-rotate and switch-sensors (fake xrandr and xinput)

@@ -1,0 +1,15 @@
+[Unit]
+Description=Fix the CPU governor of the console (performance)
+Documentation=https://github.com/manu-romero-411/nx-debian/blob/main/docs/packages.md
+# after the performance profile (nvpmodel sets the frequency limits the
+# governor works between), and before any login
+After=nvpmodel.service
+Before=systemd-user-sessions.service display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/nxd/cpu-governor
+
+[Install]
+WantedBy=multi-user.target

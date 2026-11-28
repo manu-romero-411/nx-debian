@@ -1,0 +1,37 @@
+#!/bin/sh
+# cpu-governor: put the cpufreq governor of every CPU where
+# /etc/default/nxd-governor says (performance without it; "no" or empty: leave
+# it alone). Idempotent: a CPU that has it already is not written. A CPU that is
+# offline has no cpufreq folder and is skipped; the governor of a policy is
+# kept by the kernel when the CPU comes back.
+#
+# Exit status: 0, or 1 when a governor could not be set (the unit fails, which
+# systemctl shows).
+#
+# NXD_GOVERNOR_CONF (/etc/default/nxd-governor) and NXD_CPU_DIR
+# (/sys/devices/system/cpu) are for the tests.
+set -eu
+
+conf="${NXD_GOVERNOR_CONF:-/etc/default/nxd-governor}"
+cpu_dir="${NXD_CPU_DIR:-/sys/devices/system/cpu}"
+
+NXD_GOVERNOR=performance
+if [ -r "${conf}" ]; then
+    # shellcheck source=/dev/null
+    . "${conf}"
+fi
+case "${NXD_GOVERNOR}" in
+    "" | no) exit 0 ;;
+esac
+
+status=0
+for policy in "${cpu_dir}"/cpu[0-9]*/cpufreq; do
+    file="${policy}/scaling_governor"
+    [ -w "${file}" ] || continue
+    [ "$(cat "${file}")" != "${NXD_GOVERNOR}" ] || continue
+    if ! echo "${NXD_GOVERNOR}" > "${file}"; then
+        echo "nxd-governor: cannot set ${NXD_GOVERNOR} in ${file}" >&2
+        status=1
+    fi
+done
+exit "${status}"

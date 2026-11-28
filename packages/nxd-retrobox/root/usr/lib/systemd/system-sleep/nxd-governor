@@ -1,0 +1,10 @@
+#!/bin/sh
+# The CPU governor, put back at the resume from a suspend: the CPUs go offline
+# and online again with the suspend, and the governor is not trusted to
+# survive it. The helper does nothing when it is the one in
+# /etc/default/nxd-governor already.
+#
+# NXD_GOVERNOR_HELPER is for the tests.
+
+[ "${1:-}" = post ] || exit 0
+exec "${NXD_GOVERNOR_HELPER:-/usr/lib/nxd/cpu-governor}"

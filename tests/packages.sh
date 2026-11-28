@@ -58,6 +58,24 @@ check "the lock screen's sleep hook is in nxd-retrobox, executable" grep -q '^-r
 check "the lock screen's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/share/nxd/retrobox/lock-screen$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the lock screen's switch is a conffile" \
     grep -qx '/etc/default/nxd-lockscreen' <<< "$(dpkg-deb --ctrl-tarfile "${RETRO}" | tar -xO ./conffiles)"
+check "the CPU governor's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/nxd/cpu-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
+check "the CPU governor's sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
+# enabled by the package itself, so that nothing has to enable it (the image
+# build runs no systemctl) and every console that updates has it
+check "the CPU governor's service is enabled by a link in the package" \
+    grep -q 'multi-user.target.wants/nxd-governor.service -> ../nxd-governor.service$' <<< "$(dpkg-deb -c "${RETRO}")"
+check "the CPU governor's choice is a conffile" \
+    grep -qx '/etc/default/nxd-governor' <<< "$(dpkg-deb --ctrl-tarfile "${RETRO}" | tar -xO ./conffiles)"
+check "the CPU governor is performance by default" grep -qx 'NXD_GOVERNOR=performance' \
+    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/default/nxd-governor"
+check "the SD card's read-ahead rule is in nxd-retrobox" grep -q '\./usr/lib/udev/rules.d/60-nxd-sdcard.rules$' <<< "$(dpkg-deb -c "${RETRO}")"
+check "...it sets the read-ahead of the mmcblk disks" grep -q '^ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk\[0-9\]", ATTR{queue/read_ahead_kb}="[0-9]*"$' \
+    "${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/udev/rules.d/60-nxd-sdcard.rules"
+# the rule's KERNEL pattern is a shell-style glob: the disk, not its partitions
+# (they share the disk's queue) nor its boot areas
+check "...of the disk, not of its partitions or boot areas" bash -c \
+    "[[ mmcblk0 == mmcblk[0-9] ]] && ! [[ mmcblk0p1 == mmcblk[0-9] ]] && ! [[ mmcblk0boot0 == mmcblk[0-9] ]]"
+check "the sysctl of the SD card's cache is in nxd-retrobox" grep -q '\./usr/lib/sysctl.d/90-nxd-retrobox.conf$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the Capture button's step is executable" grep -q '^-rwxr-xr-x .*\./etc/retrobox/session.d/60-nxd-capture-button$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the Capture button's program is executable" grep -q '^-rwxr-xr-x .*\./usr/share/nxd/retrobox/capture-button$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the power button's step is executable" grep -q '^-rwxr-xr-x .*\./etc/retrobox/session.d/61-nxd-power-button$' <<< "$(dpkg-deb -c "${RETRO}")"

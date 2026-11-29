@@ -298,19 +298,11 @@ compositing for the overlay's translucency over a game; no config file, so none
 of the shadows and fades of `/etc/xdg/picom.conf`) and `retrobox &`. They are
 files of packages, not of the user's home, so an update reaches every console.
 
-The compositor does not survive a suspend: left running, the screen is black
-on the resume. `nxd-retrobox`'s `/usr/lib/systemd/system-sleep/nxd-picom` closes it
-before a suspend and reopens it after it — as the user that ran it, with the
-environment and the invocation that ran it (the graphics environment of the
-session that was open at the suspend) — but only when it was running at the
-suspend: a session without a compositor, a desktop one for example, is left
-alone. It reopens it in a transient service of its own, `nxd-picom-resume`
-(as the user, without `-b`, a second after the resume): started by the hook
-itself, picom was in `systemd-suspend.service`'s cgroup, which systemd empties
-when that service ends, a moment after the resume, and the session was left
-without a compositor (no vsync: tearing). Before the suspend it is killed
-outright (SIGKILL): it took half a second to end after SIGTERM, all of it
-added to the time before the system freezes.
+The compositor is left running across a suspend. The console suspends with
+retrobox-greeter's screen up, not the session's: `retrobox-lock` (from the greeter
+package, started by the session's step `70-retrobox-lock`) asks LightDM to lock before
+the suspend, and A at the resume goes back to the session, where picom has been running
+all along.
 The image's hook `config/hooks/retrobox/30-retrobox-polkit.sh` writes the
 console's polkit rule for the user (`retrobox-polkit-rule`): power off, reboot,
 and the time zone and keyboard layout that EmulationStation's console mode sets
@@ -539,9 +531,8 @@ option is ignored. If the screen is still black after that, the logs are
     resume (`/usr/lib/systemd/system-sleep/nxd-backlight`, nxd-common:
     suspending the devices takes about 1.4 s and the display is among the
     last ones, so the screen stayed lit that long after the tap).
-  - The compositor is closed across the suspend and reopened at the resume
-    (`/usr/lib/systemd/system-sleep/nxd-picom`, above): left running, the
-    screen is black on the resume.
+  - The compositor is left running across the suspend: the console suspends with
+    retrobox-greeter's screen up (`retrobox-lock`), not the session's.
   - Joy-Cons have no default mapping yet.
 - **No gamepad-as-mouse.** The mouse mode of the pad is the
   `switch-joystick-mouse` package and the `xserver-xorg-input-joystick` driver: they

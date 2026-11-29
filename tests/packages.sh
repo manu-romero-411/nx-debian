@@ -53,11 +53,12 @@ check "nxd-update is executable" grep -q '^-rwxr-xr-x .*\./usr/bin/nxd-update$' 
 # /usr/sbin, `nxd-update` was "command not found" for the console's user
 check_not "...and in a user's PATH, not in /usr/sbin" grep -q '\./usr/sbin/' <<< "$(dpkg-deb -c "${COMMON}")"
 check "the session's step is executable" grep -q '^-rwxr-xr-x .*\./etc/retrobox/session.d/50-nxd-emulationstation$' <<< "$(dpkg-deb -c "${RETRO}")"
-check "the compositor sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-picom$' <<< "$(dpkg-deb -c "${RETRO}")"
-check "the lock screen's sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-lockscreen$' <<< "$(dpkg-deb -c "${RETRO}")"
-check "the lock screen's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/share/nxd/retrobox/lock-screen$' <<< "$(dpkg-deb -c "${RETRO}")"
-check "the lock screen's switch is a conffile" \
-    grep -qx '/etc/default/nxd-lockscreen' <<< "$(dpkg-deb --ctrl-tarfile "${RETRO}" | tar -xO ./conffiles)"
+# the compositor is left running across a suspend: the console suspends with the greeter's screen up
+check_not "no hook closes the compositor across a suspend" \
+    grep -q 'system-sleep/nxd-picom' <<< "$(dpkg-deb -c "${RETRO}")"
+# the console locks into retrobox-greeter (retrobox-lock, from that package), not into the overlay
+check_not "the overlay is no longer opened as a lock screen at the resume" \
+    grep -qE 'nxd-lockscreen|nxd/retrobox/lock-screen' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the CPU governor's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/nxd/cpu-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the CPU governor's sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
 # enabled by the package itself, so that nothing has to enable it (the image

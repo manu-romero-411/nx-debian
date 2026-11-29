@@ -40,6 +40,14 @@ if [ "${1:-}" = configure ]; then
     rmdir /etc/retrobox-system-settings/session.d /etc/retrobox-system-settings 2> /dev/null || true
 fi
 
+# The overlay is no longer opened as a lock screen at the resume (retrobox-greeter's
+# retrobox-lock locks before the suspend instead): the switch of the old hook, a conffile
+# this package no longer ships, goes.
+if [ "${1:-}" = configure ]; then
+    rm -f /etc/default/nxd-lockscreen /etc/default/nxd-lockscreen.dpkg-old \
+        /etc/default/nxd-lockscreen.dpkg-dist
+fi
+
 # needs retrobox-system-settings: when it comes in the same update but after
 # this package, the next update writes the rule
 rule=/etc/polkit-1/rules.d/50-retrobox-console.rules

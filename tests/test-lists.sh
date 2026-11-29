@@ -241,62 +241,6 @@ check_not "Openbox's rc.xml (volume and power keys) is the session's" \
     test -e "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/openbox/rc.xml"
 check "the power button suspends the console" grep -qx 'HandlePowerKey=suspend' \
     "${NXD_ROOT}/packages/nxd-retrobox/root/etc/systemd/logind.conf.d/10-nxd-power.conf"
-PMHOOK="${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/systemd/system-sleep/nxd-picom"
-check "the hook that closes the compositor across a suspend is executable" test -x "${PMHOOK}"
-check "the hook records the user, environment and invocation before the suspend" grep -q 'nxd-picom.env' "${PMHOOK}"
-check "the hook kills picom outright before the suspend (SIGTERM took half a second)" grep -q 'kill -KILL "${pid}"' "${PMHOOK}"
-check "the hook reopens picom at the resume, as the user that ran it" grep -q 'runuser -u "${user}" -- env -i' "${PMHOOK}"
-check "the hook reopens picom with its environment and invocation" grep -q 'sh -c "${cmd}"' "${PMHOOK}"
-check "the hook leaves a session without picom alone" grep -qF 'pid="$(picom_pid)" || exit 0' "${PMHOOK}"
-check "the hook leaves a resumed picom alone" grep -qF 'if [ -n "$(picom_pid)" ]; then' "${PMHOOK}"
-
-# end-to-end, with a fake picom (a script that waits, and the kernel
-# calls it "picom") and a systemd-run stub: the pre hook records the user,
-# the environment and the invocation and kills it; the post hook reopens it
-# in a unit of its own, as the recorded user, with the recorded environment
-# and invocation, without -b (the unit lives as long as picom).
-check "the sleep hook closes the compositor and reopens it at the resume" bash -c '
-    PMHOOK="$1"
-    tmp="$(mktemp -d)"
-    trap "rm -rf \"${tmp}\"" EXIT
-    mkdir -p "${tmp}/bin" "${tmp}/state"
-    # a script: the kernel names its process after it, and it takes -b
-    printf "#!/bin/sh\nwhile :; do sleep 1; done\n" > "${tmp}/bin/picom"
-    chmod +x "${tmp}/bin/picom"
-    printf "#!/bin/sh\necho \"\$*\" >\""${tmp}"/run.log\"\n" > "${tmp}/bin/systemd-run"
-    printf "#!/bin/sh\nexit 0\n" > "${tmp}/bin/systemctl"
-    chmod +x "${tmp}/bin/systemd-run" "${tmp}/bin/systemctl"
-    PATH="${tmp}/bin:${PATH}" NXD_PICOM_STATE_DIR="${tmp}/state" bash -c "
-        env -i PATH=/usr/bin:/bin DISPLAY=:0 XAUTHORITY=x HOME=/home/user ${tmp}/bin/picom 600 -b &
-        pid=\$!
-        for _ in \$(seq 1 40); do grep -qx picom /proc/\${pid}/comm 2> /dev/null && break; sleep 0.25; done
-        ${PMHOOK} pre
-        ! grep -q ^State:.*[RS] /proc/\${pid}/status 2> /dev/null &&
-        grep -qx $(id -u) ${tmp}/state/nxd-picom.user &&
-        grep -q DISPLAY=:0 ${tmp}/state/nxd-picom.env &&
-        grep -q . ${tmp}/state/nxd-picom.cmd &&
-        ${PMHOOK} post &&
-        grep -q -- --unit=nxd-picom-resume ${tmp}/run.log && grep -q DISPLAY=:0 ${tmp}/run.log &&
-        grep -q -- --uid=$(id -u)[[:space:]] ${tmp}/run.log &&
-        grep -q picom.600\$ ${tmp}/run.log &&
-        ! ls ${tmp}/state/nxd-picom.* > /dev/null 2>&1
-    "
-' _ "${PMHOOK}"
-# the overlay as a lock screen at the resume: a hook that records the input
-# daemon before the suspend and a helper, run as the user, that asks the daemon
-# to open the overlay (SIGUSR1 toggles: it must never close an open one)
-LSHOOK="${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/systemd/system-sleep/nxd-lockscreen"
-LSHELP="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/lock-screen"
-check "the lock screen's hook and helper are executable" bash -c 'test -x "$1" && test -x "$2"' _ "${LSHOOK}" "${LSHELP}"
-check "the lock screen's hook and helper are valid shell" bash -c 'bash -n "$1" && sh -n "$2"' _ "${LSHOOK}" "${LSHELP}"
-check "the lock screen is on by default" grep -qx 'NXD_LOCKSCREEN=yes' \
-    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/default/nxd-lockscreen"
-check "the hook reopens nothing in the suspend's own cgroup (transient unit)" grep -q -- '--unit=nxd-lockscreen-resume' "${LSHOOK}"
-check "the helper never closes an open overlay (checks its lock)" grep -qF 'flock -n -s "${runtime}/overlay.lock"' "${LSHELP}"
-check "the helper only signals retrobox-inputd" grep -qF '!= retrobox-inputd' "${LSHELP}"
-
-check "the lock screen opens the overlay once at the resume, never closes it" \
-    bash "${NXD_ROOT}/tests/lockscreen.sh"
 ESSET="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg"
 check "the theme's text is 125 %, for a small screen" grep -q 'name="FontScale" value="1.25"' "${ESSET}"
 check "the menus' text is 125 %" grep -q 'name="MenuFontScale" value="1.25"' "${ESSET}"

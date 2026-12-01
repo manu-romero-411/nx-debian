@@ -508,7 +508,11 @@ option is ignored. If the screen is still black after that, the logs are
     `max77620_onoff`, sends `KEY_SLEEP`, logind's suspend key): a tap suspends (standby), holding it 0.65 s opens the
     overlay's power options (`retrobox-overlay --power`: sleep, restart, turn
     off) without waiting for the release; the press that wakes the console up
-    is ignored. On a tap the backlight goes off at once (`bl_power`, which
+    is ignored. With `retrobox-lock` running (retrobox-greeter, started by its
+    step `70-retrobox-lock`) a tap only suspends: logind tells it, it locks the
+    session at once, the lock screen owns the screen from then on (it turns it
+    off itself, by `bl_power`), and the suspend follows when it is up. Without it,
+    on a tap the backlight goes off at once (`bl_power`, which
     nxd-common's udev rule `70-nxd-backlight.rules` lets the video group
     write; X's DPMS does nothing on the Switch). Without the session (or the inhibitor), logind does it
     (`etc/systemd/logind.conf.d/10-nxd-power.conf`, with
@@ -517,7 +521,9 @@ option is ignored. If the screen is still black after that, the logs are
     suspends, five seconds power off. A suspend waits a quarter of a second
     at most for the programs that asked to be told first
     (`InhibitDelayMaxSec=250ms`, same file): NetworkManager made every
-    suspend wait 1.2 s to disconnect the Wi-Fi. Standby works on the Switch's 4.9
+    suspend wait 1.2 s to disconnect the Wi-Fi. Where retrobox-greeter is
+    installed its `50-retrobox-lock.conf` (6 s) wins over that, because the lock
+    screen needs seconds to come up. Standby works on the Switch's 4.9
     L4T kernel; the built-in controllers' driver (`joycon_serdev`) lets go
     of them before a suspend and takes them again after it
     (`/usr/lib/systemd/system-sleep/nxd-joycon`, nxd-common): suspended with

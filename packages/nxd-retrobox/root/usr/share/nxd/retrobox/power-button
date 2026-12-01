@@ -7,11 +7,15 @@ console (systemctl suspend); held for HOLD seconds, it opens the Retrobox
 overlay's power options (retrobox-overlay --power: sleep, restart, turn off)
 at once, without waiting for the release.
 
-On a tap the screen goes dark at once: the kernel takes about a second and a
-half to suspend the devices, and the display is among the last. The
-backlight is turned off (bl_power 4, which nxd-common's udev rule lets the
-video group write); without one that it may write, X's DPMS (xset dpms force
-off, which the Switch's X driver ignores). At the resume it is lit again.
+With retrobox-lock running (retrobox-greeter) a tap only suspends: logind tells
+retrobox-lock, which locks the session at once, and the lock screen owns the
+screen from then on (it turns it off itself, and lights it at the resume);
+the suspend follows when the lock screen is up. Without retrobox-lock the
+screen goes dark at once instead: the kernel takes about a second and a half
+to suspend the devices, and the display is among the last. The backlight is
+turned off (bl_power 4, which nxd-common's udev rule lets the video group
+write); without one that it may write, X's DPMS (xset dpms force off, which
+the Switch's X driver ignores). At the resume it is lit again.
 
 The Switch's button (max77620_onoff, the PMIC's) sends KEY_SLEEP, which
 logind calls the suspend key, not KEY_POWER; KEY_POWER counts as the same
@@ -38,6 +42,7 @@ input group (Retrobox puts the user there).
 
 from __future__ import annotations
 
+import fcntl
 import os
 import selectors
 import shutil
@@ -56,6 +61,9 @@ WAKE_GUARD = 1.0
 # of CLOCK_MONOTONIC (which stops while the console sleeps): falling asleep
 # takes less than that, the rest covers the press that wakes it up
 SUSPEND_WINDOW = 3.0
+# the same with retrobox-lock running: the console first waits for the lock
+# screen (up to the 5 s retrobox-lock gives it), then falls asleep
+LOCK_WINDOW = 8.0
 # how often the devices are looked for again, in seconds
 RESCAN = 5.0
 # a device with more keys than this is a keyboard, not the console's button
@@ -91,11 +99,13 @@ class Button:
     ignore_until: float = 0.0
     slept: float = field(default_factory=suspended_for)
     asleep_at: float | None = None
+    window: float = SUSPEND_WINDOW
     swallow: bool = False
 
-    def sleeping(self, now: float) -> None:
-        """A suspend was asked for: the button does nothing for a while."""
+    def sleeping(self, now: float, window: float = SUSPEND_WINDOW) -> None:
+        """A suspend was asked for: the button does nothing for WINDOW seconds."""
         self.asleep_at = now
+        self.window = window
         self.down_at = None
         self.fired = False
 
@@ -115,7 +125,7 @@ class Button:
         """The button went down."""
         if now < self.ignore_until:
             return None
-        if self.asleep_at is not None and now - self.asleep_at < SUSPEND_WINDOW:
+        if self.asleep_at is not None and now - self.asleep_at < self.window:
             self.swallow = True
             return None
         self.down_at = now
@@ -137,7 +147,7 @@ class Button:
     def tick(self, now: float) -> str | None:
         """Time passing: the menu opens as soon as the button was held HOLD,
         and the window after a suspend closes."""
-        if self.asleep_at is not None and now - self.asleep_at >= SUSPEND_WINDOW:
+        if self.asleep_at is not None and now - self.asleep_at >= self.window:
             self.asleep_at = None
             return "settled"
         if self.down_at is None or self.fired or now - self.down_at < self.hold:
@@ -239,16 +249,40 @@ class Screen:
         self.dark = None
 
 
-def act(action: str, overlay: str | None, screen: Screen) -> None:
+def lock_is_running(path: Path | None = None) -> bool:
+    """Is retrobox-lock (retrobox-greeter) running in this session? The session
+    starts it under flock(1) on this file (its step 70-retrobox-lock), so the
+    lock is held for as long as it runs."""
+    path = path or Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "retrobox-lock.lock"
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)  # refused while it holds it
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
+
+
+def act(action: str, overlay: str | None, screen: Screen, locked: bool = False) -> None:
     """Does ACTION: suspends, opens the overlay's power options, or lights the
-    screen when the window after a suspend closes."""
+    screen when the window after a suspend closes. LOCKED: retrobox-lock is
+    running, so the lock screen takes the screen and this does not darken it."""
     log(action)
     if action == "settled":
         screen.on()
     elif action == "menu" and overlay:
         run([overlay, "--power"])
     elif action == "suspend" or not overlay:
-        screen.off()
+        if locked:
+            log("retrobox-lock is running: the lock screen takes the screen")
+        else:
+            screen.off()
         run(["systemctl", "suspend"] if shutil.which("systemctl") else ["loginctl", "suspend"])
 
 
@@ -313,9 +347,11 @@ def main() -> int:
     def handle(action: str | None) -> None:
         if not action:
             return
-        act(action, overlay, screen)
-        if action == "suspend" or (action == "menu" and not overlay):
-            button.sleeping(time.monotonic())
+        suspends = action == "suspend" or (action == "menu" and not overlay)
+        locked = suspends and lock_is_running()
+        act(action, overlay, screen, locked)
+        if suspends:
+            button.sleeping(time.monotonic(), LOCK_WINDOW if locked else SUSPEND_WINDOW)
 
     while True:
         now = time.monotonic()

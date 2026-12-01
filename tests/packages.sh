@@ -152,6 +152,45 @@ b.press(12.0)
 results["asked-hold"] = (b.tick(13.1), b.release(13.15)) == (None, None)
 results["asked-settled"] = (b.tick(13.3), b.tick(13.4)) == ("settled", None)
 results["asked-after"] = (b.press(14.0), b.release(14.1)) == (None, "suspend")
+# with retrobox-lock running, falling asleep takes longer (it locks first): a longer window
+b = button()
+b.sleeping(10.0, module.LOCK_WINDOW)
+results["lock-window"] = (
+    (b.press(16.0), b.release(16.1), b.tick(17.9)) == (None, None, None)
+    and b.tick(18.1) == "settled"
+    and module.LOCK_WINDOW > module.SUSPEND_WINDOW
+)
+# retrobox-lock running = its flock held (the session starts it under flock -n)
+import signal as _signal, subprocess, tempfile, time as _time  # pylint: disable=import-outside-toplevel,multiple-imports
+from pathlib import Path  # pylint: disable=import-outside-toplevel
+work = Path(tempfile.mkdtemp())
+lockfile = work / "retrobox-lock.lock"
+no_file = module.lock_is_running(lockfile)
+lockfile.touch()
+no_holder = module.lock_is_running(lockfile)
+# flock(1) runs the command as a child that shares the lock: the whole group has to end for it to be let go
+holder = subprocess.Popen(["flock", "-n", str(lockfile), "sleep", "30"], start_new_session=True)  # pylint: disable=consider-using-with
+_time.sleep(0.5)
+held = module.lock_is_running(lockfile)
+os.killpg(holder.pid, _signal.SIGTERM)
+holder.wait()
+_time.sleep(0.2)
+released = module.lock_is_running(lockfile)
+results["lock-detect"] = (no_file, no_holder, held, released) == (False, False, True, False)
+# the tap: with it, the screen is left to the lock screen; without it, it goes dark as before
+calls = []
+module.run = calls.append
+module.log = lambda message: None
+os.makedirs(str(work / "bl/panel"))
+(work / "bl/panel/bl_power").write_text("0\n", encoding="ascii")
+power = lambda: (work / "bl/panel/bl_power").read_text(encoding="ascii").strip()
+screen = module.Screen(backlights=str(work / "bl"))
+module.act("suspend", "/usr/bin/retrobox-overlay", screen, locked=True)
+results["lock-act"] = power() == "0" and calls[-1][-1] == "suspend" and calls[-1][0] in ("systemctl", "loginctl")
+module.act("suspend", "/usr/bin/retrobox-overlay", screen, locked=False)
+results["nolock-act"] = power() == "4" and calls[-1][-1] == "suspend"
+screen.on()
+results["nolock-lit"] = power() == "0"
 # the screen: dark before the suspend, lit at the resume, DPMS as it was
 os.environ["DISPLAY"] = ":0"
 os.environ["PATH"] = sys.argv[2] + ":" + os.environ["PATH"]
@@ -198,6 +237,11 @@ check "...until the window closes, which lights the screen in case it never slep
 check "...and then a tap suspends again" grep -qx 'asked-after ok' "${tmp}/power.log"
 check "without a backlight it may write, the screen goes dark by DPMS, as it was after" grep -qx 'screen ok' "${tmp}/power.log"
 check "the backlight goes off before the suspend and on after it" grep -qx 'backlight ok' "${tmp}/power.log"
+check "with retrobox-lock running the window after a suspend is longer (it locks first)" grep -qx 'lock-window ok' "${tmp}/power.log"
+check "retrobox-lock running is its flock being held" grep -qx 'lock-detect ok' "${tmp}/power.log"
+check "with it a tap suspends and leaves the screen to the lock screen" grep -qx 'lock-act ok' "${tmp}/power.log"
+check "without it a tap darkens the screen first, as before" \
+    bash -c "grep -qx 'nolock-act ok' \"\$1\" && grep -qx 'nolock-lit ok' \"\$1\"" _ "${tmp}/power.log"
 # shellcheck disable=SC2016 # the literal text of the rule
 check "the video group may write the backlight" \
     grep -q 'chgrp video /sys%p/\$\$f; chmod g+w /sys%p/\$\$f' "${NXD_ROOT}/packages/nxd-common/root/usr/lib/udev/rules.d/70-nxd-backlight.rules"

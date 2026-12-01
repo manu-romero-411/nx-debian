@@ -98,14 +98,12 @@ class Button:
     fired: bool = False
     ignore_until: float = 0.0
     slept: float = field(default_factory=suspended_for)
-    asleep_at: float | None = None
-    window: float = SUSPEND_WINDOW
+    asleep_until: float | None = None
     swallow: bool = False
 
     def sleeping(self, now: float, window: float = SUSPEND_WINDOW) -> None:
         """A suspend was asked for: the button does nothing for WINDOW seconds."""
-        self.asleep_at = now
-        self.window = window
+        self.asleep_until = now + window
         self.down_at = None
         self.fired = False
 
@@ -117,7 +115,7 @@ class Button:
             self.ignore_until = now + WAKE_GUARD
             self.down_at = None
             self.fired = False
-            self.asleep_at = None
+            self.asleep_until = None
         self.slept = slept
         return resumed
 
@@ -125,7 +123,7 @@ class Button:
         """The button went down."""
         if now < self.ignore_until:
             return None
-        if self.asleep_at is not None and now - self.asleep_at < self.window:
+        if self.asleep_until is not None and now < self.asleep_until:
             self.swallow = True
             return None
         self.down_at = now
@@ -147,8 +145,8 @@ class Button:
     def tick(self, now: float) -> str | None:
         """Time passing: the menu opens as soon as the button was held HOLD,
         and the window after a suspend closes."""
-        if self.asleep_at is not None and now - self.asleep_at >= self.window:
-            self.asleep_at = None
+        if self.asleep_until is not None and now >= self.asleep_until:
+            self.asleep_until = None
             return "settled"
         if self.down_at is None or self.fired or now - self.down_at < self.hold:
             return None

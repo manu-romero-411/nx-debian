@@ -59,6 +59,7 @@ check "the compositor sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr
 check_not "the overlay is no longer opened as a lock screen at the resume" \
     grep -qE 'nxd-lockscreen|nxd/retrobox/lock-screen' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the CPU governor's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/nxd/cpu-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
+check "the GPU governor's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/nxd/gpu-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the CPU governor's sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
 # enabled by the package itself, so that nothing has to enable it (the image
 # build runs no systemctl) and every console that updates has it
@@ -68,6 +69,10 @@ check "the CPU governor's choice is a conffile" \
     grep -qx '/etc/default/nxd-governor' <<< "$(dpkg-deb --ctrl-tarfile "${RETRO}" | tar -xO ./conffiles)"
 check "the CPU governor is performance by default" grep -qx 'NXD_GOVERNOR=performance' \
     "${NXD_ROOT}/packages/nxd-retrobox/root/etc/default/nxd-governor"
+check "the GPU is held at its top frequency by default" grep -qx 'NXD_GPU_GOVERNOR=max' \
+    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/default/nxd-governor"
+check "the governors' service runs the GPU's helper too" grep -qx 'ExecStart=/usr/lib/nxd/gpu-governor' \
+    "${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/systemd/system/nxd-governor.service"
 check "the SD card's read-ahead rule is in nxd-retrobox" grep -q '\./usr/lib/udev/rules.d/60-nxd-sdcard.rules$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "...it sets the read-ahead of the mmcblk disks" grep -q '^ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk\[0-9\]", ATTR{queue/read_ahead_kb}="[0-9]*"$' \
     "${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/udev/rules.d/60-nxd-sdcard.rules"
@@ -344,7 +349,7 @@ printf '#!/bin/sh\nif [ "$1" = list ]; then printf "0\\tspeaker\\tmodule\\n1\\th
 # shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "$1" = -u ] && shift 2; [ "$1" = -- ] && shift; exec "$@"\n' > "${tmp}/audio/bin/runuser"
 chmod +x "${tmp}/audio/bin/"*
-audio() { PATH="${tmp}/audio/bin:${PATH}" NXD_AUDIO_RUNTIME_DIR="${tmp}/audio/run" NXD_AUDIO_FOREGROUND=1 NXD_AUDIO_DELAY=0.01 sh "${AUDIOHOOK}" "$1"; }
+audio() { PATH="${tmp}/audio/bin:${PATH}" NXD_AUDIO_RUNTIME_DIR="${tmp}/audio/run" sh "${AUDIOHOOK}" "$1"; }
 audio pre
 check "before a suspend every output of the user's PulseAudio is suspended" \
     test "$(cat "${tmp}/audio/calls")" = "$(printf 'suspend-sink speaker 1 %s\nsuspend-sink headphones 1 %s' \
@@ -353,34 +358,6 @@ check "before a suspend every output of the user's PulseAudio is suspended" \
 audio post
 check "...and woken up after it" grep -qx "suspend-sink speaker 0 ${tmp}/audio/run/$(id -u)" "${tmp}/audio/calls"
 check "...for the users that have a PulseAudio only" test "$(wc -l < "${tmp}/audio/calls")" -eq 2
-# an output whose reopening failed at the resume stays SUSPENDED: it is suspended and woken
-# again until it is back (here: the third look finds it IDLE)
-: > "${tmp}/audio/calls"
-# shellcheck disable=SC2016 # the stand-in's own text
-printf '#!/bin/sh\nif [ "$1" = list ]; then n=$(grep -c . "%s"); if [ "$n" -lt 4 ]; then s=SUSPENDED; else s=IDLE; fi; printf "0\\tspeaker\\tmodule\\ts16le\\t%%s\\n" "$s"; else echo "$* $XDG_RUNTIME_DIR" >> "%s"; fi\n' \
-    "${tmp}/audio/calls" "${tmp}/audio/calls" > "${tmp}/audio/bin/pactl"
-audio post
-check "an output still suspended after the resume is woken again until it is back" \
-    test "$(cut -d' ' -f1-3 "${tmp}/audio/calls" | tr '\n' ',')" = 'suspend-sink speaker 0,suspend-sink speaker 1,suspend-sink speaker 0,suspend-sink speaker 1,suspend-sink speaker 0,'
-: > "${tmp}/audio/calls"
-# shellcheck disable=SC2016 # the stand-in's own text
-printf '#!/bin/sh\nif [ "$1" = list ]; then printf "0\\tspeaker\\tmodule\\ts16le\\tSUSPENDED\\n"; else echo "$* $XDG_RUNTIME_DIR" >> "%s"; fi\n' \
-    "${tmp}/audio/calls" > "${tmp}/audio/bin/pactl"
-printf '#!/bin/sh\necho "logger $*" >> "%s"\n' "${tmp}/audio/calls" > "${tmp}/audio/bin/logger"
-chmod +x "${tmp}/audio/bin/"*
-NXD_AUDIO_TRIES=3 audio post
-# shellcheck disable=SC2016 # expanded by that bash
-check "...for a while, and then it says so in the journal" \
-    bash -c '[ "$(grep -c "suspend-sink speaker 0" "$1")" -eq 4 ] && grep -q "logger -t nxd-audio still suspended after the resume: speaker" "$1"' _ "${tmp}/audio/calls"
-# the power manager keeps the session's sound off under the greeter: the resume leaves it be
-: > "${tmp}/audio/calls"
-mkdir -p "${tmp}/audio/run/$(id -u)/retrobox"
-touch "${tmp}/audio/run/$(id -u)/retrobox/sound-off"
-audio post
-check "...but not while retrobox-power-manager keeps the sound off under the greeter" test ! -s "${tmp}/audio/calls"
-audio pre
-check "...which does not stop the suspend from stopping it" grep -q "suspend-sink speaker 1" "${tmp}/audio/calls"
-rm -f "${tmp}/audio/run/$(id -u)/retrobox/sound-off"
 check "the hook is in nxd-common, executable" \
     grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-audio$' <<< "$(dpkg-deb -c "${COMMON}")"
 

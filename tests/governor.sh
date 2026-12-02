@@ -9,6 +9,8 @@
 #   a CPU with it already  -> not written again
 #   a CPU that is offline  -> (no cpufreq folder) skipped, no error
 #   GPU: no conf           -> performance, when available_governors has it
+#   GPU: no conf, no performance -> userspace at the highest frequency
+#   GPU: NXD_GPU_GOVERNOR=simple_ondemand -> that one
 #   GPU: NXD_GPU_GOVERNOR=no -> nothing is written
 #   GPU: not offered       -> reported, nothing written, exit 1
 #   GPU: no devfreq folder -> nothing to do, exit 0
@@ -74,12 +76,36 @@ gpu_reset() {
     mkdir -p "${gpu}"
     echo nvhost_podgov > "${gpu}/governor"
     echo "wmark_active nvhost_podgov userspace performance" > "${gpu}/available_governors"
+    echo "76800000 844800000 460800000" > "${gpu}/available_frequencies"
+    # the real one appears with the userspace governor; here it is always there
+    echo undefined > "${gpu}/set_freq"
 }
 gpu_run() { NXD_GPU_DEVFREQ="${gpu}" NXD_GOVERNOR_CONF="$1" "${GPU_HELPER}"; }
 
 gpu_reset
 gpu_run "${tmp}/none"
 [ "$(cat "${gpu}/governor")" = performance ] || fail "the GPU is not in performance without a conf"
+
+# the Switch's L4T kernel: no performance, so userspace at the top
+gpu_reset
+echo "wmark_active nvhost_podgov userspace simple_ondemand" > "${gpu}/available_governors"
+gpu_run "${tmp}/none"
+[ "$(cat "${gpu}/governor")" = userspace ] || fail "without performance the GPU is not in userspace"
+[ "$(cat "${gpu}/set_freq")" = 844800000 ] || fail "userspace was not asked for the highest frequency"
+before="$(stat -c %y "${gpu}/set_freq")"
+sleep 0.05
+gpu_run "${tmp}/none"
+[ "$(stat -c %y "${gpu}/set_freq")" = "${before}" ] || fail "a GPU held at the top was written again"
+
+gpu_reset
+echo 'NXD_GPU_GOVERNOR=userspace' > "${tmp}/conf"
+gpu_run "${tmp}/conf"
+[ "$(cat "${gpu}/set_freq")" = undefined ] || fail "a governor named by the conf was given a frequency"
+
+gpu_reset
+echo "wmark_active nvhost_podgov" > "${gpu}/available_governors"
+if gpu_run "${tmp}/none" 2> /dev/null; then fail "max without performance nor userspace did not fail"; fi
+[ "$(cat "${gpu}/governor")" = nvhost_podgov ] || fail "max without performance nor userspace wrote the governor"
 
 gpu_reset
 echo 'NXD_GPU_GOVERNOR=no' > "${tmp}/conf"
@@ -88,7 +114,8 @@ gpu_run "${tmp}/conf"
 
 gpu_reset
 echo "wmark_active nvhost_podgov" > "${gpu}/available_governors"
-if gpu_run "${tmp}/none" 2> /dev/null; then fail "a governor the GPU does not offer did not fail"; fi
+echo 'NXD_GPU_GOVERNOR=performance' > "${tmp}/conf"
+if gpu_run "${tmp}/conf" 2> /dev/null; then fail "a governor the GPU does not offer did not fail"; fi
 [ "$(cat "${gpu}/governor")" = nvhost_podgov ] || fail "a governor the GPU does not offer was written"
 
 NXD_GPU_DEVFREQ="${tmp}/nothing" NXD_GOVERNOR_CONF="${tmp}/none" "${GPU_HELPER}" || fail "no GPU devfreq should be nothing to do"

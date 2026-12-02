@@ -1,23 +1,29 @@
 #!/bin/sh
-# gpu-governor: put the devfreq governor of the GPU (the Tegra X1's
-# 57000000.gpu) where NXD_GPU_GOVERNOR in /etc/default/nxd-governor says
-# (performance without it; "no" or empty: leave it alone).
+# gpu-governor: hold the GPU (the Tegra X1's 57000000.gpu) where
+# NXD_GPU_GOVERNOR in /etc/default/nxd-governor says:
+#
+#   max (default)  the top frequency the nvpmodel profile allows: the devfreq
+#                  governor "performance" when the kernel has it, otherwise
+#                  "userspace" asked for the highest of available_frequencies
+#   NAME           that devfreq governor, as it is (one of available_governors)
+#   no, or empty   leave the system's own alone
 #
 # L4T's own governor, nvhost_podgov, drops the clock as soon as the load does
 # and is slow to raise it again: an emulator, which loads the GPU in bursts
-# once per frame, keeps catching it low. "performance" holds the clock at the
-# top the nvpmodel profile allows. It follows that top when the profile
-# changes (docked, handheld, charging), which is why the governor is changed
-# instead of min_freq being pinned to max_freq: with min_freq pinned, the
-# kernel refuses a max_freq under it, and a profile that lowers the GPU's
-# ceiling would not lower it.
+# once per frame, keeps catching it low.
 #
-# A governor the kernel does not offer (available_governors) is reported and
-# nothing is written. Idempotent: the governor already there is not written.
+# Both ways of "max" follow the profile when it changes (docked, handheld,
+# charging): "performance" runs at max_freq, and devfreq clamps the frequency
+# "userspace" asks for to max_freq every time it changes. min_freq is never
+# pinned to max_freq (what jetson_clocks does): the kernel then refuses a
+# max_freq under it, and a profile that lowers the GPU's ceiling would not
+# lower it. (L4T 32's kernel for the Switch has no "performance" governor for
+# the GPU: wmark_active nvhost_podgov userspace simple_ondemand.)
+#
+# Idempotent: a GPU that is held that way already is not written.
 #
 # Exit status: 0 (also with no GPU devfreq: not a Switch, or another kernel),
-# or 1 when the governor could not be set (the unit fails, which systemctl
-# shows).
+# or 1 when it could not be done (the unit fails, which systemctl shows).
 #
 # NXD_GOVERNOR_CONF (/etc/default/nxd-governor) and NXD_GPU_DEVFREQ
 # (/sys/devices/57000000.gpu/devfreq/57000000.gpu) are for the tests.
@@ -26,7 +32,7 @@ set -eu
 conf="${NXD_GOVERNOR_CONF:-/etc/default/nxd-governor}"
 dir="${NXD_GPU_DEVFREQ:-/sys/devices/57000000.gpu/devfreq/57000000.gpu}"
 
-NXD_GPU_GOVERNOR=performance
+NXD_GPU_GOVERNOR=max
 if [ -r "${conf}" ]; then
     # shellcheck source=/dev/null
     . "${conf}"
@@ -35,21 +41,64 @@ case "${NXD_GPU_GOVERNOR}" in
     "" | no) exit 0 ;;
 esac
 
-file="${dir}/governor"
-[ -w "${file}" ] || exit 0
-[ "$(cat "${file}")" != "${NXD_GPU_GOVERNOR}" ] || exit 0
-
+[ -w "${dir}/governor" ] || exit 0
 available="$(cat "${dir}/available_governors" 2> /dev/null || true)"
-case " ${available} " in
-    *" ${NXD_GPU_GOVERNOR} "*) ;;
-    *)
-        echo "nxd-governor: the GPU has no ${NXD_GPU_GOVERNOR} governor (it has: ${available:-?})" >&2
-        exit 1
-        ;;
-esac
 
-if ! echo "${NXD_GPU_GOVERNOR}" > "${file}"; then
-    echo "nxd-governor: cannot set ${NXD_GPU_GOVERNOR} in ${file}" >&2
+# offered NAME: whether the GPU has that governor
+offered() {
+    case " ${available} " in
+        *" $1 "*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# governor NAME: put it, unless it is there already
+governor() {
+    [ "$(cat "${dir}/governor")" != "$1" ] || return 0
+    if ! echo "$1" > "${dir}/governor"; then
+        echo "nxd-governor: cannot set the GPU's $1 governor" >&2
+        return 1
+    fi
+}
+
+if [ "${NXD_GPU_GOVERNOR}" = max ]; then
+    if offered performance; then
+        governor performance
+        exit
+    fi
+    if ! offered userspace; then
+        echo "nxd-governor: the GPU has neither performance nor userspace (it has: ${available:-?})" >&2
+        exit 1
+    fi
+    top=0
+    for freq in $(cat "${dir}/available_frequencies" 2> /dev/null || true); do
+        case "${freq}" in
+            '' | *[!0-9]*) continue ;;
+        esac
+        [ "${freq}" -le "${top}" ] || top="${freq}"
+    done
+    if [ "${top}" -eq 0 ]; then
+        echo "nxd-governor: the GPU lists no available_frequencies" >&2
+        exit 1
+    fi
+    governor userspace
+    [ "$(cat "${dir}/userspace/set_freq" "${dir}/set_freq" 2> /dev/null | head -n 1)" != "${top}" ] || exit 0
+    # userspace's set_freq is in the devfreq folder (its own subfolder in
+    # some kernels)
+    for file in "${dir}/userspace/set_freq" "${dir}/set_freq"; do
+        [ -w "${file}" ] || continue
+        if echo "${top}" > "${file}"; then
+            exit 0
+        fi
+        echo "nxd-governor: cannot ask the GPU for ${top} Hz" >&2
+        exit 1
+    done
+    echo "nxd-governor: the GPU's userspace governor has no set_freq" >&2
     exit 1
 fi
-exit 0
+
+if ! offered "${NXD_GPU_GOVERNOR}"; then
+    echo "nxd-governor: the GPU has no ${NXD_GPU_GOVERNOR} governor (it has: ${available:-?})" >&2
+    exit 1
+fi
+governor "${NXD_GPU_GOVERNOR}"

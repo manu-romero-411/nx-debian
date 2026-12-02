@@ -300,14 +300,25 @@ compositing for the overlay's translucency over a game; no config file, so none
 of the shadows and fades of `/etc/xdg/picom.conf`) and `retrobox &`. They are
 files of packages, not of the user's home, so an update reaches every console.
 
-The compositor is left running across a suspend. The console suspends with
-retrobox-greeter's lock screen up: `retrobox-power-manager` (from the greeter
-package, started by the session's step `70-retrobox-power-manager`) asks LightDM to lock
-before the suspend: the greeter comes up on its own VT and X server, the session is left
-alone behind it, and A at the resume goes back to it, where picom has been running all
-along. (On switchroot picom misdraws after a resume; switching VTs and back hides it,
-which is why the console uses LightDM's greeter rather than the lock screen drawn in the
-session: `lock_with = auto` in `/etc/retrobox/greeter.ini` picks it in a LightDM session.)
+The compositor does not survive a suspend: left running, the screen is black
+(or misdrawn) on the resume, and only killing picom brought it back.
+`nxd-retrobox`'s `/usr/lib/systemd/system-sleep/nxd-picom` closes it before a
+suspend and reopens it after it — as the user that ran it, with the environment
+and the invocation that ran it (the graphics environment of the session that was
+open at the suspend) — but only when it was running at the suspend: a session
+without a compositor, a desktop one for example, is left alone. It reopens it in
+a transient service of its own, `nxd-picom-resume` (as the user, without `-b`, a
+second after the resume): started by the hook itself, picom was in
+`systemd-suspend.service`'s cgroup, which systemd empties when that service
+ends, a moment after the resume, and the session was left without a compositor
+(no vsync: tearing). Before the suspend it is killed outright (SIGKILL): it took
+half a second to end after SIGTERM, all of it added to the time before the
+system freezes. The console suspends with retrobox-greeter's lock screen up:
+`retrobox-power-manager` (from the greeter package, started by the session's
+step `70-retrobox-power-manager`) asks LightDM to lock before the suspend
+(`lock_with = auto` in `/etc/retrobox/greeter.ini` picks it in a LightDM
+session), the greeter comes up on its own VT and X server, and A at the resume
+goes back to the session, where picom is running again.
 The image's hook `config/hooks/retrobox/30-retrobox-polkit.sh` writes the
 console's polkit rule for the user (`retrobox-polkit-rule`): power off, reboot,
 and the time zone and keyboard layout that EmulationStation's console mode sets
@@ -545,8 +556,9 @@ option is ignored. If the screen is still black after that, the logs are
     last ones, so the screen stayed lit that long after the tap), unless
     retrobox-greeter's lock screen is up: then it is what that second and a
     half shows.
-  - The compositor is left running across the suspend: the console suspends with
-    retrobox-greeter's lock screen up (`retrobox-power-manager`).
+  - The compositor is closed across the suspend and reopened at the resume
+    (`/usr/lib/systemd/system-sleep/nxd-picom`, above): left running, the
+    screen is black on the resume.
   - Joy-Cons have no default mapping yet.
 - **No gamepad-as-mouse.** The mouse mode of the pad is the
   `switch-joystick-mouse` package and the `xserver-xorg-input-joystick` driver: they

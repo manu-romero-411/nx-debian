@@ -8,8 +8,9 @@ overlay's power options (retrobox-overlay --power: sleep, restart, turn off)
 at once, without waiting for the release.
 
 With retrobox-power-manager running (retrobox-greeter) a tap only suspends:
-logind tells it, it puts the lock screen up in the session at once, and the
-lock screen owns the screen from then on (it covers the second and a half
+logind tells it, it puts the lock screen up (LightDM's greeter on its VT,
+which the console's LightDM session uses, or one drawn in the session), and
+the lock screen owns the screen from then on (it covers the second and a half
 the kernel takes to suspend, turns the screen off itself when idle, and
 lights it at the resume); the suspend follows when the lock screen is up.
 Without retrobox-power-manager the
@@ -64,8 +65,8 @@ WAKE_GUARD = 1.0
 # takes less than that, the rest covers the press that wakes it up
 SUSPEND_WINDOW = 3.0
 # the same with retrobox-power-manager running: the console first waits for
-# the lock screen (up to the 2 s retrobox-power-manager gives it), then falls
-# asleep
+# the lock screen (up to the 5 s retrobox-power-manager gives LightDM's
+# greeter), then falls asleep
 LOCK_WINDOW = 8.0
 # how often the devices are looked for again, in seconds
 RESCAN = 5.0

@@ -302,9 +302,12 @@ files of packages, not of the user's home, so an update reaches every console.
 
 The compositor is left running across a suspend. The console suspends with
 retrobox-greeter's lock screen up: `retrobox-power-manager` (from the greeter
-package, started by the session's step `70-retrobox-power-manager`) puts it up in the
-session itself before the suspend, and unlocking it at the resume leaves the session,
-where picom has been running all along.
+package, started by the session's step `70-retrobox-power-manager`) asks LightDM to lock
+before the suspend: the greeter comes up on its own VT and X server, the session is left
+alone behind it, and A at the resume goes back to it, where picom has been running all
+along. (On switchroot picom misdraws after a resume; switching VTs and back hides it,
+which is why the console uses LightDM's greeter rather than the lock screen drawn in the
+session: `lock_with = auto` in `/etc/retrobox/greeter.ini` picks it in a LightDM session.)
 The image's hook `config/hooks/retrobox/30-retrobox-polkit.sh` writes the
 console's polkit rule for the user (`retrobox-polkit-rule`): power off, reboot,
 and the time zone and keyboard layout that EmulationStation's console mode sets
@@ -512,7 +515,7 @@ option is ignored. If the screen is still black after that, the logs are
     off) without waiting for the release; the press that wakes the console up
     is ignored. With `retrobox-power-manager` running (retrobox-greeter, started
     by its step `70-retrobox-power-manager`) a tap only suspends: logind tells
-    it, it puts the lock screen up in the session at once, the lock screen owns
+    it, it asks LightDM to lock (the greeter on its own VT), the lock screen owns
     the screen from then on (it turns it off itself, by `bl_power`), and the
     suspend follows when it is up. Without it,
     on a tap the backlight goes off at once (`bl_power`, which
@@ -525,8 +528,8 @@ option is ignored. If the screen is still black after that, the logs are
     at most for the programs that asked to be told first
     (`InhibitDelayMaxSec=250ms`, same file): NetworkManager made every
     suspend wait 1.2 s to disconnect the Wi-Fi. Where retrobox-greeter is
-    installed its `50-retrobox-power-manager.conf` (3 s) wins over that: the
-    suspend waits for the lock screen to be up, a fraction of a second. Standby works on the Switch's 4.9
+    installed its `50-retrobox-power-manager.conf` (6 s) wins over that: the
+    suspend waits for the greeter to be up, a couple of seconds. Standby works on the Switch's 4.9
     L4T kernel; the built-in controllers' driver (`joycon_serdev`) lets go
     of them before a suspend and takes them again after it
     (`/usr/lib/systemd/system-sleep/nxd-joycon`, nxd-common): suspended with

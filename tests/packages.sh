@@ -363,11 +363,13 @@ audio post
 check "an output still suspended after the resume is woken again until it is back" \
     test "$(cut -d' ' -f1-3 "${tmp}/audio/calls" | tr '\n' ',')" = 'suspend-sink speaker 0,suspend-sink speaker 1,suspend-sink speaker 0,suspend-sink speaker 1,suspend-sink speaker 0,'
 : > "${tmp}/audio/calls"
+# shellcheck disable=SC2016 # the stand-in's own text
 printf '#!/bin/sh\nif [ "$1" = list ]; then printf "0\\tspeaker\\tmodule\\ts16le\\tSUSPENDED\\n"; else echo "$* $XDG_RUNTIME_DIR" >> "%s"; fi\n' \
     "${tmp}/audio/calls" > "${tmp}/audio/bin/pactl"
 printf '#!/bin/sh\necho "logger $*" >> "%s"\n' "${tmp}/audio/calls" > "${tmp}/audio/bin/logger"
 chmod +x "${tmp}/audio/bin/"*
 NXD_AUDIO_TRIES=3 audio post
+# shellcheck disable=SC2016 # expanded by that bash
 check "...for a while, and then it says so in the journal" \
     bash -c '[ "$(grep -c "suspend-sink speaker 0" "$1")" -eq 4 ] && grep -q "logger -t nxd-audio still suspended after the resume: speaker" "$1"' _ "${tmp}/audio/calls"
 # the power manager keeps the session's sound off under the greeter: the resume leaves it be

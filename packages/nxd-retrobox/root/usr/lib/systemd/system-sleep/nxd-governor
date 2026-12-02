@@ -1,10 +1,13 @@
 #!/bin/sh
-# The CPU governor, put back at the resume from a suspend: the CPUs go offline
-# and online again with the suspend, and the governor is not trusted to
-# survive it. The helper does nothing when it is the one in
-# /etc/default/nxd-governor already.
+# The CPU and GPU governors, put back at the resume from a suspend: the CPUs go
+# offline and online again with the suspend, and neither governor is trusted to
+# survive it. The helpers do nothing when the governor is the one in
+# /etc/default/nxd-governor already; one that fails does not stop the other.
 #
-# NXD_GOVERNOR_HELPER is for the tests.
+# NXD_GOVERNOR_HELPER and NXD_GPU_GOVERNOR_HELPER are for the tests.
 
 [ "${1:-}" = post ] || exit 0
-exec "${NXD_GOVERNOR_HELPER:-/usr/lib/nxd/cpu-governor}"
+status=0
+"${NXD_GOVERNOR_HELPER:-/usr/lib/nxd/cpu-governor}" || status=1
+"${NXD_GPU_GOVERNOR_HELPER:-/usr/lib/nxd/gpu-governor}" || status=1
+exit "${status}"

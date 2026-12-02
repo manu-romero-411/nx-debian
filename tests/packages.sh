@@ -59,6 +59,7 @@ check "the compositor sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr
 check_not "the overlay is no longer opened as a lock screen at the resume" \
     grep -qE 'nxd-lockscreen|nxd/retrobox/lock-screen' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the CPU governor's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/nxd/cpu-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
+check "the GPU governor's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/nxd/gpu-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the CPU governor's sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
 # enabled by the package itself, so that nothing has to enable it (the image
 # build runs no systemctl) and every console that updates has it
@@ -68,6 +69,10 @@ check "the CPU governor's choice is a conffile" \
     grep -qx '/etc/default/nxd-governor' <<< "$(dpkg-deb --ctrl-tarfile "${RETRO}" | tar -xO ./conffiles)"
 check "the CPU governor is performance by default" grep -qx 'NXD_GOVERNOR=performance' \
     "${NXD_ROOT}/packages/nxd-retrobox/root/etc/default/nxd-governor"
+check "the GPU governor is performance by default" grep -qx 'NXD_GPU_GOVERNOR=performance' \
+    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/default/nxd-governor"
+check "the governors' service runs the GPU's helper too" grep -qx 'ExecStart=/usr/lib/nxd/gpu-governor' \
+    "${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/systemd/system/nxd-governor.service"
 check "the SD card's read-ahead rule is in nxd-retrobox" grep -q '\./usr/lib/udev/rules.d/60-nxd-sdcard.rules$' <<< "$(dpkg-deb -c "${RETRO}")"
 check "...it sets the read-ahead of the mmcblk disks" grep -q '^ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk\[0-9\]", ATTR{queue/read_ahead_kb}="[0-9]*"$' \
     "${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/udev/rules.d/60-nxd-sdcard.rules"

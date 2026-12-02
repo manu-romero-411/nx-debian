@@ -1,0 +1,55 @@
+#!/bin/sh
+# gpu-governor: put the devfreq governor of the GPU (the Tegra X1's
+# 57000000.gpu) where NXD_GPU_GOVERNOR in /etc/default/nxd-governor says
+# (performance without it; "no" or empty: leave it alone).
+#
+# L4T's own governor, nvhost_podgov, drops the clock as soon as the load does
+# and is slow to raise it again: an emulator, which loads the GPU in bursts
+# once per frame, keeps catching it low. "performance" holds the clock at the
+# top the nvpmodel profile allows. It follows that top when the profile
+# changes (docked, handheld, charging), which is why the governor is changed
+# instead of min_freq being pinned to max_freq: with min_freq pinned, the
+# kernel refuses a max_freq under it, and a profile that lowers the GPU's
+# ceiling would not lower it.
+#
+# A governor the kernel does not offer (available_governors) is reported and
+# nothing is written. Idempotent: the governor already there is not written.
+#
+# Exit status: 0 (also with no GPU devfreq: not a Switch, or another kernel),
+# or 1 when the governor could not be set (the unit fails, which systemctl
+# shows).
+#
+# NXD_GOVERNOR_CONF (/etc/default/nxd-governor) and NXD_GPU_DEVFREQ
+# (/sys/devices/57000000.gpu/devfreq/57000000.gpu) are for the tests.
+set -eu
+
+conf="${NXD_GOVERNOR_CONF:-/etc/default/nxd-governor}"
+dir="${NXD_GPU_DEVFREQ:-/sys/devices/57000000.gpu/devfreq/57000000.gpu}"
+
+NXD_GPU_GOVERNOR=performance
+if [ -r "${conf}" ]; then
+    # shellcheck source=/dev/null
+    . "${conf}"
+fi
+case "${NXD_GPU_GOVERNOR}" in
+    "" | no) exit 0 ;;
+esac
+
+file="${dir}/governor"
+[ -w "${file}" ] || exit 0
+[ "$(cat "${file}")" != "${NXD_GPU_GOVERNOR}" ] || exit 0
+
+available="$(cat "${dir}/available_governors" 2> /dev/null || true)"
+case " ${available} " in
+    *" ${NXD_GPU_GOVERNOR} "*) ;;
+    *)
+        echo "nxd-governor: the GPU has no ${NXD_GPU_GOVERNOR} governor (it has: ${available:-?})" >&2
+        exit 1
+        ;;
+esac
+
+if ! echo "${NXD_GPU_GOVERNOR}" > "${file}"; then
+    echo "nxd-governor: cannot set ${NXD_GPU_GOVERNOR} in ${file}" >&2
+    exit 1
+fi
+exit 0

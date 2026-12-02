@@ -6,3 +6,9 @@
 # heat. Another governor of cpu0's scaling_available_governors can go here;
 # "no" leaves the system's own.
 NXD_GOVERNOR=performance
+# The GPU's devfreq governor, put at the same moments by
+# /usr/lib/nxd/gpu-governor. "performance" holds the GPU at the top frequency
+# the nvpmodel profile allows (and follows it when the profile changes), instead
+# of L4T's nvhost_podgov, which lets the clock fall between frames. Another one
+# of the GPU's available_governors can go here; "no" leaves the system's own.
+NXD_GPU_GOVERNOR=performance

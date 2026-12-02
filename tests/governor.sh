@@ -8,11 +8,16 @@
 #   NXD_GOVERNOR=no / ""   -> nothing is written
 #   a CPU with it already  -> not written again
 #   a CPU that is offline  -> (no cpufreq folder) skipped, no error
-#   sleep hook             -> runs the helper at "post" and only then
+#   GPU: no conf           -> performance, when available_governors has it
+#   GPU: NXD_GPU_GOVERNOR=no -> nothing is written
+#   GPU: not offered       -> reported, nothing written, exit 1
+#   GPU: no devfreq folder -> nothing to do, exit 0
+#   sleep hook             -> runs both helpers at "post" and only then
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HELPER="${ROOT}/packages/nxd-retrobox/root/usr/lib/nxd/cpu-governor"
+GPU_HELPER="${ROOT}/packages/nxd-retrobox/root/usr/lib/nxd/gpu-governor"
 HOOK="${ROOT}/packages/nxd-retrobox/root/usr/lib/systemd/system-sleep/nxd-governor"
 
 tmp="$(mktemp -d)"
@@ -62,14 +67,46 @@ run "${tmp}/none"
 [ "$(stat -c %y "${cpu}/cpu1/cpufreq/scaling_governor")" = "${before}" ] || fail "a CPU that had the governor was written again"
 [ "$(governor 0)" = performance ] || fail "the others were not set in the same run"
 
-# the sleep hook: the helper at post, nothing at pre or at anything else
+# the GPU: a fake devfreq folder with L4T's governor
+gpu="${tmp}/gpu"
+gpu_reset() {
+    rm -rf "${gpu}"
+    mkdir -p "${gpu}"
+    echo nvhost_podgov > "${gpu}/governor"
+    echo "wmark_active nvhost_podgov userspace performance" > "${gpu}/available_governors"
+}
+gpu_run() { NXD_GPU_DEVFREQ="${gpu}" NXD_GOVERNOR_CONF="$1" "${GPU_HELPER}"; }
+
+gpu_reset
+gpu_run "${tmp}/none"
+[ "$(cat "${gpu}/governor")" = performance ] || fail "the GPU is not in performance without a conf"
+
+gpu_reset
+echo 'NXD_GPU_GOVERNOR=no' > "${tmp}/conf"
+gpu_run "${tmp}/conf"
+[ "$(cat "${gpu}/governor")" = nvhost_podgov ] || fail "NXD_GPU_GOVERNOR=no still wrote the GPU"
+
+gpu_reset
+echo "wmark_active nvhost_podgov" > "${gpu}/available_governors"
+if gpu_run "${tmp}/none" 2> /dev/null; then fail "a governor the GPU does not offer did not fail"; fi
+[ "$(cat "${gpu}/governor")" = nvhost_podgov ] || fail "a governor the GPU does not offer was written"
+
+NXD_GPU_DEVFREQ="${tmp}/nothing" NXD_GOVERNOR_CONF="${tmp}/none" "${GPU_HELPER}" || fail "no GPU devfreq should be nothing to do"
+
+# the sleep hook: both helpers at post, nothing at pre or at anything else
 printf '#!/bin/sh\necho ran >> "%s"\n' "${tmp}/ran.log" > "${tmp}/helper"
-chmod +x "${tmp}/helper"
-export NXD_GOVERNOR_HELPER="${tmp}/helper"
+printf '#!/bin/sh\necho gpu >> "%s"\n' "${tmp}/ran.log" > "${tmp}/gpu-helper"
+chmod +x "${tmp}/helper" "${tmp}/gpu-helper"
+export NXD_GOVERNOR_HELPER="${tmp}/helper" NXD_GPU_GOVERNOR_HELPER="${tmp}/gpu-helper"
 "${HOOK}" pre suspend
 "${HOOK}" hibernate
 [ ! -e "${tmp}/ran.log" ] || fail "the hook ran the helper before the suspend"
 "${HOOK}" post suspend
-[ "$(wc -l < "${tmp}/ran.log")" = 1 ] || fail "the hook should run the helper once at the resume"
+[ "$(cat "${tmp}/ran.log")" = "$(printf 'ran\ngpu')" ] || fail "the hook should run each helper once at the resume"
+# one that fails does not stop the other, and the hook reports it
+: > "${tmp}/ran.log"
+printf '#!/bin/sh\nexit 1\n' > "${tmp}/helper"
+if "${HOOK}" post suspend; then fail "a failing helper was not reported"; fi
+[ "$(cat "${tmp}/ran.log")" = gpu ] || fail "a failing CPU helper stopped the GPU's"
 
 echo "ok: governor"

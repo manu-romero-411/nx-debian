@@ -7,10 +7,12 @@ console (systemctl suspend); held for HOLD seconds, it opens the Retrobox
 overlay's power options (retrobox-overlay --power: sleep, restart, turn off)
 at once, without waiting for the release.
 
-With retrobox-lock running (retrobox-greeter) a tap only suspends: logind tells
-retrobox-lock, which locks the session at once, and the lock screen owns the
-screen from then on (it turns it off itself, and lights it at the resume);
-the suspend follows when the lock screen is up. Without retrobox-lock the
+With retrobox-power-manager running (retrobox-greeter) a tap only suspends:
+logind tells it, it puts the lock screen up in the session at once, and the
+lock screen owns the screen from then on (it covers the second and a half
+the kernel takes to suspend, turns the screen off itself when idle, and
+lights it at the resume); the suspend follows when the lock screen is up.
+Without retrobox-power-manager the
 screen goes dark at once instead: the kernel takes about a second and a half
 to suspend the devices, and the display is among the last. The backlight is
 turned off (bl_power 4, which nxd-common's udev rule lets the video group
@@ -61,8 +63,9 @@ WAKE_GUARD = 1.0
 # of CLOCK_MONOTONIC (which stops while the console sleeps): falling asleep
 # takes less than that, the rest covers the press that wakes it up
 SUSPEND_WINDOW = 3.0
-# the same with retrobox-lock running: the console first waits for the lock
-# screen (up to the 5 s retrobox-lock gives it), then falls asleep
+# the same with retrobox-power-manager running: the console first waits for
+# the lock screen (up to the 2 s retrobox-power-manager gives it), then falls
+# asleep
 LOCK_WINDOW = 8.0
 # how often the devices are looked for again, in seconds
 RESCAN = 5.0
@@ -248,10 +251,11 @@ class Screen:
 
 
 def lock_is_running(path: Path | None = None) -> bool:
-    """Is retrobox-lock (retrobox-greeter) running in this session? The session
-    starts it under flock(1) on this file (its step 70-retrobox-lock), so the
+    """Is retrobox-power-manager (retrobox-greeter) running in this session? The
+    session starts it under flock(1) on this file (its step
+    70-retrobox-power-manager), so the
     lock is held for as long as it runs."""
-    path = path or Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "retrobox-lock.lock"
+    path = path or Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "retrobox-power-manager.lock"
     try:
         fd = os.open(path, os.O_RDONLY)
     except OSError:
@@ -269,7 +273,7 @@ def lock_is_running(path: Path | None = None) -> bool:
 
 def act(action: str, overlay: str | None, screen: Screen, locked: bool = False) -> None:
     """Does ACTION: suspends, opens the overlay's power options, or lights the
-    screen when the window after a suspend closes. LOCKED: retrobox-lock is
+    screen when the window after a suspend closes. LOCKED: retrobox-power-manager is
     running, so the lock screen takes the screen and this does not darken it."""
     log(action)
     if action == "settled":
@@ -278,7 +282,7 @@ def act(action: str, overlay: str | None, screen: Screen, locked: bool = False) 
         run([overlay, "--power"])
     elif action == "suspend" or not overlay:
         if locked:
-            log("retrobox-lock is running: the lock screen takes the screen")
+            log("retrobox-power-manager is running: the lock screen takes the screen")
         else:
             screen.off()
         run(["systemctl", "suspend"] if shutil.which("systemctl") else ["loginctl", "suspend"])

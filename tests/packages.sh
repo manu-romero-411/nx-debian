@@ -56,7 +56,7 @@ check "the session's step is executable" grep -q '^-rwxr-xr-x .*\./etc/retrobox/
 # the compositor is left running across a suspend: the console suspends with the greeter's screen up
 check_not "no hook closes the compositor across a suspend" \
     grep -q 'system-sleep/nxd-picom' <<< "$(dpkg-deb -c "${RETRO}")"
-# the console locks into retrobox-greeter (retrobox-lock, from that package), not into the overlay
+# the console locks into retrobox-greeter's lock screen (retrobox-power-manager, from that package), not into the overlay
 check_not "the overlay is no longer opened as a lock screen at the resume" \
     grep -qE 'nxd-lockscreen|nxd/retrobox/lock-screen' <<< "$(dpkg-deb -c "${RETRO}")"
 check "the CPU governor's helper is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/nxd/cpu-governor$' <<< "$(dpkg-deb -c "${RETRO}")"
@@ -152,7 +152,7 @@ b.press(12.0)
 results["asked-hold"] = (b.tick(13.1), b.release(13.15)) == (None, None)
 results["asked-settled"] = (b.tick(13.3), b.tick(13.4)) == ("settled", None)
 results["asked-after"] = (b.press(14.0), b.release(14.1)) == (None, "suspend")
-# with retrobox-lock running, falling asleep takes longer (it locks first): a longer window
+# with retrobox-power-manager running, falling asleep takes longer (it locks first): a longer window
 b = button()
 b.sleeping(10.0, module.LOCK_WINDOW)
 results["lock-window"] = (
@@ -160,11 +160,11 @@ results["lock-window"] = (
     and b.tick(18.1) == "settled"
     and module.LOCK_WINDOW > module.SUSPEND_WINDOW
 )
-# retrobox-lock running = its flock held (the session starts it under flock -n)
+# retrobox-power-manager running = its flock held (the session starts it under flock -n)
 import signal as _signal, subprocess, tempfile, time as _time  # pylint: disable=import-outside-toplevel,multiple-imports
 from pathlib import Path  # pylint: disable=import-outside-toplevel
 work = Path(tempfile.mkdtemp())
-lockfile = work / "retrobox-lock.lock"
+lockfile = work / "retrobox-power-manager.lock"
 no_file = module.lock_is_running(lockfile)
 lockfile.touch()
 no_holder = module.lock_is_running(lockfile)
@@ -237,8 +237,8 @@ check "...until the window closes, which lights the screen in case it never slep
 check "...and then a tap suspends again" grep -qx 'asked-after ok' "${tmp}/power.log"
 check "without a backlight it may write, the screen goes dark by DPMS, as it was after" grep -qx 'screen ok' "${tmp}/power.log"
 check "the backlight goes off before the suspend and on after it" grep -qx 'backlight ok' "${tmp}/power.log"
-check "with retrobox-lock running the window after a suspend is longer (it locks first)" grep -qx 'lock-window ok' "${tmp}/power.log"
-check "retrobox-lock running is its flock being held" grep -qx 'lock-detect ok' "${tmp}/power.log"
+check "with retrobox-power-manager running the window after a suspend is longer (it locks first)" grep -qx 'lock-window ok' "${tmp}/power.log"
+check "retrobox-power-manager running is its flock being held" grep -qx 'lock-detect ok' "${tmp}/power.log"
 check "with it a tap suspends and leaves the screen to the lock screen" grep -qx 'lock-act ok' "${tmp}/power.log"
 check "without it a tap darkens the screen first, as before" \
     bash -c "grep -qx 'nolock-act ok' \"\$1\" && grep -qx 'nolock-lit ok' \"\$1\"" _ "${tmp}/power.log"
@@ -319,6 +319,17 @@ check "...or at 0 without bl_power" test "$(cat "${tmp}/bl/sys/plain/brightness"
 blhook post
 check "after the resume it is on" test "$(cat "${tmp}/bl/sys/panel/bl_power")" = 0
 check "...with the brightness it had" test "$(cat "${tmp}/bl/sys/plain/brightness")" = 90
+# retrobox-greeter's lock screen up (its lock file held): it stays on screen until the display sleeps
+mkdir -p "${tmp}/bl/user/retrobox"
+flock -n -F "${tmp}/bl/user/retrobox/lockscreen.lock" sleep 30 &  # -F: sleep itself holds it
+blholder=$!
+sleep 0.3
+NXD_LOCKSCREEN_FILES="${tmp}/bl/user/retrobox/lockscreen.lock" blhook pre
+check "with the lock screen up the backlight is left on before the suspend" test "$(cat "${tmp}/bl/sys/panel/bl_power")" = 0
+kill "${blholder}" 2> /dev/null || true; wait "${blholder}" 2> /dev/null || true
+NXD_LOCKSCREEN_FILES="${tmp}/bl/user/retrobox/lockscreen.lock" blhook pre
+check "...and turned off again once it is gone (a stale lock file means nothing)" test "$(cat "${tmp}/bl/sys/panel/bl_power")" = 4
+blhook post
 check "the hook is in nxd-common, executable" \
     grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-backlight$' <<< "$(dpkg-deb -c "${COMMON}")"
 

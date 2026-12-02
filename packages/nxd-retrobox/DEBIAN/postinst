@@ -41,7 +41,7 @@ if [ "${1:-}" = configure ]; then
 fi
 
 # The overlay is no longer opened as a lock screen at the resume (retrobox-greeter's
-# retrobox-lock locks before the suspend instead): the switch of the old hook, a conffile
+# retrobox-power-manager locks before the suspend instead): the switch of the old hook, a conffile
 # this package no longer ships, goes.
 if [ "${1:-}" = configure ]; then
     rm -f /etc/default/nxd-lockscreen /etc/default/nxd-lockscreen.dpkg-old \

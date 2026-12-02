@@ -9,14 +9,30 @@
 # the brightness; without bl_power, brightness 0, the old value kept in
 # /run); after the resume it turns it on again.
 #
-# NXD_BACKLIGHT_DIR (/sys/class/backlight) and NXD_BACKLIGHT_STATE_DIR (/run)
-# are for the tests.
+# Not while retrobox-greeter's lock screen is up in a session (it holds its
+# lock file, ${XDG_RUNTIME_DIR}/retrobox/lockscreen.lock, for as long as it
+# runs): retrobox-power-manager puts it up before the suspend precisely so that
+# it is what is seen in that second and a half, instead of a dark screen.
+#
+# NXD_BACKLIGHT_DIR (/sys/class/backlight), NXD_BACKLIGHT_STATE_DIR (/run) and
+# NXD_LOCKSCREEN_FILES (/run/user/*/retrobox/lockscreen.lock) are for the tests.
 
 dir="${NXD_BACKLIGHT_DIR:-/sys/class/backlight}"
 state="${NXD_BACKLIGHT_STATE_DIR:-/run}/nxd-backlight"
 
+# Is a lock screen up? Its lock is held (flock -n -s fails) while it runs.
+lock_screen_up() {
+    command -v flock > /dev/null 2>&1 || return 1
+    for f in ${NXD_LOCKSCREEN_FILES:-/run/user/*/retrobox/lockscreen.lock}; do
+        [ -e "${f}" ] || continue
+        flock -n -s "${f}" true 2> /dev/null || return 0
+    done
+    return 1
+}
+
 case "${1:-}" in
     pre)
+        lock_screen_up && exit 0
         for light in "${dir}"/*; do
             [ -d "${light}" ] || continue
             name="${light##*/}"

@@ -299,10 +299,10 @@ of the shadows and fades of `/etc/xdg/picom.conf`) and `retrobox &`. They are
 files of packages, not of the user's home, so an update reaches every console.
 
 The compositor is left running across a suspend. The console suspends with
-retrobox-greeter's screen up, not the session's: `retrobox-lock` (from the greeter
-package, started by the session's step `70-retrobox-lock`) asks LightDM to lock before
-the suspend, and A at the resume goes back to the session, where picom has been running
-all along.
+retrobox-greeter's lock screen up: `retrobox-power-manager` (from the greeter
+package, started by the session's step `70-retrobox-power-manager`) puts it up in the
+session itself before the suspend, and unlocking it at the resume leaves the session,
+where picom has been running all along.
 The image's hook `config/hooks/retrobox/30-retrobox-polkit.sh` writes the
 console's polkit rule for the user (`retrobox-polkit-rule`): power off, reboot,
 and the time zone and keyboard layout that EmulationStation's console mode sets
@@ -508,10 +508,11 @@ option is ignored. If the screen is still black after that, the logs are
     `max77620_onoff`, sends `KEY_SLEEP`, logind's suspend key): a tap suspends (standby), holding it 0.65 s opens the
     overlay's power options (`retrobox-overlay --power`: sleep, restart, turn
     off) without waiting for the release; the press that wakes the console up
-    is ignored. With `retrobox-lock` running (retrobox-greeter, started by its
-    step `70-retrobox-lock`) a tap only suspends: logind tells it, it locks the
-    session at once, the lock screen owns the screen from then on (it turns it
-    off itself, by `bl_power`), and the suspend follows when it is up. Without it,
+    is ignored. With `retrobox-power-manager` running (retrobox-greeter, started
+    by its step `70-retrobox-power-manager`) a tap only suspends: logind tells
+    it, it puts the lock screen up in the session at once, the lock screen owns
+    the screen from then on (it turns it off itself, by `bl_power`), and the
+    suspend follows when it is up. Without it,
     on a tap the backlight goes off at once (`bl_power`, which
     nxd-common's udev rule `70-nxd-backlight.rules` lets the video group
     write; X's DPMS does nothing on the Switch). Without the session (or the inhibitor), logind does it
@@ -522,8 +523,8 @@ option is ignored. If the screen is still black after that, the logs are
     at most for the programs that asked to be told first
     (`InhibitDelayMaxSec=250ms`, same file): NetworkManager made every
     suspend wait 1.2 s to disconnect the Wi-Fi. Where retrobox-greeter is
-    installed its `50-retrobox-lock.conf` (6 s) wins over that, because the lock
-    screen needs seconds to come up. Standby works on the Switch's 4.9
+    installed its `50-retrobox-power-manager.conf` (3 s) wins over that: the
+    suspend waits for the lock screen to be up, a fraction of a second. Standby works on the Switch's 4.9
     L4T kernel; the built-in controllers' driver (`joycon_serdev`) lets go
     of them before a suspend and takes them again after it
     (`/usr/lib/systemd/system-sleep/nxd-joycon`, nxd-common): suspended with
@@ -536,9 +537,11 @@ option is ignored. If the screen is still black after that, the logs are
     second or two of sound it had until its driver was suspended); the backlight goes off as soon as a suspend starts and comes back at the
     resume (`/usr/lib/systemd/system-sleep/nxd-backlight`, nxd-common:
     suspending the devices takes about 1.4 s and the display is among the
-    last ones, so the screen stayed lit that long after the tap).
+    last ones, so the screen stayed lit that long after the tap), unless
+    retrobox-greeter's lock screen is up: then it is what that second and a
+    half shows.
   - The compositor is left running across the suspend: the console suspends with
-    retrobox-greeter's screen up (`retrobox-lock`), not the session's.
+    retrobox-greeter's lock screen up (`retrobox-power-manager`).
   - Joy-Cons have no default mapping yet.
 - **No gamepad-as-mouse.** The mouse mode of the pad is the
   `switch-joystick-mouse` package and the `xserver-xorg-input-joystick` driver: they

@@ -484,6 +484,14 @@ fi
 check "it runs on every boot" grep -qx 'WantedBy=multi-user.target' "${CPKG}/root/usr/lib/systemd/system/nxd-growfs.service"
 check "...enabled by nxd-common" grep -q 'for unit in nxd-nvpmodel-restore.service nxd-growfs.service' "${CPKG}/DEBIAN/postinst"
 check "...which needs resize2fs" grep -qw 'e2fsprogs' <<< "$(dpkg-deb -f "${COMMON}" Depends)"
+## what the switch-bsp initramfs already does or needs
+
+check "the initramfs's zram0 is not set up again" \
+    test -z "$(grep -v '^#' "${CPKG}/root/etc/systemd/zram-generator.conf" | tr -d '[:space:]')"
+check_not "...and new images do not install the generator" \
+    grep -qx 'systemd-zram-generator' "${NXD_ROOT}/config/packages/base.list"
+check "xxd is in every image (the initramfs reads the Bluetooth address with it)" \
+    grep -qx 'xxd' "${NXD_ROOT}/config/packages/base.list"
 for tool in parted fdisk gdisk e2fsprogs dosfstools exfatprogs mtools ntfs-3g btrfs-progs xfsprogs f2fs-tools jfsutils udftools gpart dmsetup kpartx; do
     check "${tool} is in every image" grep -qx "${tool}" "${NXD_ROOT}/config/packages/base.list"
 done

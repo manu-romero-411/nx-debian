@@ -85,6 +85,8 @@ mkdir "${tmp}/x"
 unzip -q "${INSTALLER}" -d "${tmp}/x"
 cat "${tmp}/x"/switchroot/install/l4t.* > "${tmp}/joined.img"
 check "the label is NXDEB" grep -q 'Filesystem volume name: *NXDEB' <(dumpe2fs -h "${tmp}/joined.img" 2> /dev/null)
+check_not "the filesystem has no orphan_file (the initramfs e2fsck is 1.45.6)" \
+    grep -qw 'orphan_file' <(dumpe2fs -h "${tmp}/joined.img" 2> /dev/null | grep '^Filesystem features:')
 check "the owner of the user files is kept" grep -q 'User: *1000 *Group: *1000' <(debugfs -R 'stat /home/manu/file' "${tmp}/joined.img" 2> /dev/null)
 check "setuid is kept" grep -q 'Mode: *0*4755' <(debugfs -R 'stat /usr/bin/sudo' "${tmp}/joined.img" 2> /dev/null)
 check "root is owned by root" grep -q 'User: *0 *Group: *0' <(debugfs -R 'stat /' "${tmp}/joined.img" 2> /dev/null)

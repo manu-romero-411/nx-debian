@@ -147,8 +147,12 @@ if [[ -z "$(find "${TREE}/usr/lib/firmware/brcm" -name 'brcmfmac4356*' 2> /dev/n
     warn "no brcmfmac4356 firmware in the rootfs: Wi-Fi will not work"
 fi
 log "creating the ${SIZE} ext4 image (label ${NXD_BOOT_ID})..."
+# No orphan_file: mke2fs 1.47 (trixie) turns it on by default, and the
+# e2fsprogs 1.45.6 of the switch-bsp initramfs refuses a filesystem with it
+# ("unsupported feature(s): FEATURE_C12"): its fsck and its first-boot
+# resize2fs would never run.
 mke2fs -q -t ext4 -d "${TREE}" -L "${NXD_BOOT_ID}" -b 4096 \
-    -O extents,uninit_bg,dir_index -E root_owner=0:0 "${IMG}" "${SIZE}" ||
+    -O extents,uninit_bg,dir_index,^orphan_file -E root_owner=0:0 "${IMG}" "${SIZE}" ||
     die "mke2fs failed: the rootfs probably does not fit in ${SIZE} (try --size)"
 # The image holds the tree now: free its disk before the parts are written.
 if [[ "${KEEP_STAGE}" -eq 0 ]]; then

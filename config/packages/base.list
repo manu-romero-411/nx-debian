@@ -51,6 +51,10 @@ iw
 rfkill
 wireless-regdb
 bluez
+# The initramfs of switch-bsp runs the rootfs's xxd (chroot) to read the
+# Bluetooth address in the BCM4356A3 firmware; without it, it rewrites the
+# address on every boot
+xxd
 
 # Audio (the per-user PulseAudio the current image already uses)
 alsa-utils
@@ -58,9 +62,6 @@ alsa-ucm-conf
 pulseaudio
 pulseaudio-utils
 pulseaudio-module-bluetooth
-
-# Replaces the hand-made zram setup of the old build.sh
-systemd-zram-generator
 
 # Console tools for diagnosing on the device (killall, chvt)
 psmisc

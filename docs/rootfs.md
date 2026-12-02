@@ -550,7 +550,11 @@ option is ignored. If the screen is still black after that, the logs are
     (`/usr/lib/systemd/system-sleep/nxd-audio`, nxd-common, suspends every
     output of every user's PulseAudio, which drops the sound card's buffer:
     frozen, PulseAudio no longer feeds the card, but the card played the
-    second or two of sound it had until its driver was suspended); the backlight goes off as soon as a suspend starts and comes back at the
+    second or two of sound it had until its driver was suspended; after the
+    resume it wakes them, and for ten seconds suspends and wakes again any that
+    stayed suspended, because the card's driver may not be back when PulseAudio
+    first reopens it, and the sound then did not come back: `journalctl -t
+    nxd-audio` says when one never came back); the backlight goes off as soon as a suspend starts and comes back at the
     resume (`/usr/lib/systemd/system-sleep/nxd-backlight`, nxd-common:
     suspending the devices takes about 1.4 s and the display is among the
     last ones, so the screen stayed lit that long after the tap), unless

@@ -6,29 +6,88 @@
 # buffer until the kernel suspends its driver, well over a second later, so
 # the music went on after the tap. Before the suspend every output of every
 # user's PulseAudio is suspended (pactl suspend-sink NAME 1), which closes
-# the ALSA device and drops the buffer at once; after the resume they are
-# woken up again (PulseAudio would wake them by itself at the first sound).
+# the ALSA device and drops the buffer at once.
 #
-# NXD_AUDIO_RUNTIME_DIR (/run/user) is for the tests.
+# After the resume they are woken up again (suspend-sink NAME 0), and then
+# watched for a few seconds: right after a resume the sound card's driver may
+# not be back yet, the reopening of the ALSA device fails, and PulseAudio
+# leaves that output suspended for good (the sound sometimes did not come
+# back). An output still suspended is suspended and woken again, every half
+# a second, for ten seconds at most. That runs as the user in a transient
+# service of its own (nxd-audio-resume-UID), so that the resume is not held
+# up by it; what it had to do goes to the journal (journalctl -t nxd-audio).
+# An output may stay suspended for reasons of its own (PulseAudio suspends an
+# idle one after a few seconds, and one of a session that is not on screen):
+# PulseAudio wakes those by itself when they are needed.
+#
+# Not for a user whose outputs retrobox-power-manager has suspended while
+# LightDM's greeter is up (${XDG_RUNTIME_DIR}/retrobox/sound-off exists): the
+# session's sound stays off under the greeter, and it wakes them at the unlock.
+#
+# NXD_AUDIO_RUNTIME_DIR (/run/user), NXD_AUDIO_FOREGROUND (watch here, not in
+# a service), NXD_AUDIO_TRIES (20) and NXD_AUDIO_DELAY (0.5) are for the tests.
 
 runtime="${NXD_AUDIO_RUNTIME_DIR:-/run/user}"
 
 case "${1:-}" in
-    pre) suspend=1 ;;
-    post) suspend=0 ;;
+    pre | post) ;;
     *) exit 0 ;;
 esac
 command -v pactl > /dev/null 2>&1 || exit 0
+
+# What runs as the user, with its XDG_RUNTIME_DIR: "pre" suspends every
+# output, "post" wakes them and watches them.
+# shellcheck disable=SC2016 # expanded by that sh, as the user
+USER_SCRIPT='
+sinks() { pactl list short sinks 2> /dev/null; }
+case "$1" in
+pre)
+    sinks | while read -r _ name _; do
+        pactl suspend-sink "${name}" 1 2> /dev/null || true
+    done
+    ;;
+post)
+    sinks | while read -r _ name _; do
+        pactl suspend-sink "${name}" 0 2> /dev/null || true
+    done
+    tries="$2"
+    i=0
+    while [ "${i}" -lt "${tries}" ]; do
+        # the state is the last column: SUSPENDED, IDLE or RUNNING
+        stuck="$(sinks | awk -F "\t" "\$NF == \"SUSPENDED\" { print \$2 }")"
+        [ -n "${stuck}" ] || exit 0
+        sleep "$3"
+        for name in ${stuck}; do
+            pactl suspend-sink "${name}" 1 2> /dev/null || true
+            pactl suspend-sink "${name}" 0 2> /dev/null || true
+        done
+        i=$((i + 1))
+    done
+    [ "${tries}" -gt 0 ] && logger -t nxd-audio "still suspended after the resume: ${stuck}" 2> /dev/null
+    ;;
+esac
+exit 0
+'
+tries="${NXD_AUDIO_TRIES:-20}"
+delay="${NXD_AUDIO_DELAY:-0.5}"
 
 for dir in "${runtime}"/*; do
     [ -S "${dir}/pulse/native" ] || continue
     uid="${dir##*/}"
     user="$(getent passwd "${uid}" | cut -d: -f1)"
     [ -n "${user}" ] || continue
-    # shellcheck disable=SC2016 # expanded by that sh, as the user
-    runuser -u "${user}" -- env XDG_RUNTIME_DIR="${dir}" sh -c '
-        pactl list short sinks 2> /dev/null | while read -r _ name _; do
-            pactl suspend-sink "${name}" "$1" 2> /dev/null || true
-        done' _ "${suspend}" || true
+    [ "$1" = post ] && [ -e "${dir}/retrobox/sound-off" ] && continue
+    if [ "$1" = post ] && [ -z "${NXD_AUDIO_FOREGROUND:-}" ] && command -v systemd-run > /dev/null 2>&1; then
+        # In a unit of its own: from here it would hold the resume up, and
+        # systemd kills what is left in systemd-suspend.service when it ends.
+        unit="nxd-audio-resume-${uid}"
+        systemctl reset-failed "${unit}.service" 2> /dev/null || true
+        if systemd-run --no-block --collect --quiet --unit="${unit}" \
+            --uid="${uid}" -p Type=exec \
+            -- env XDG_RUNTIME_DIR="${dir}" sh -c "${USER_SCRIPT}" _ post "${tries}" "${delay}"; then
+            continue
+        fi
+    fi
+    runuser -u "${user}" -- env XDG_RUNTIME_DIR="${dir}" sh -c "${USER_SCRIPT}" _ "$1" "${tries}" "${delay}" || true
 done
 exit 0

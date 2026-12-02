@@ -93,7 +93,7 @@ Common to both:
 * The volume buttons change the volume and show it at the top of the screen;
   a tap on the power button suspends, holding it a second opens the power menu
   (sleep, restart, turn off).
-* The picom compositor (vsync, and the overlay over a running game), which leaves a fullscreen game uncomposited (`[openbox] unredirect = yes`), closed before a suspend and reopened at the resume.
+* The picom compositor (vsync, and the overlay over a running game), fullscreen games included (`[openbox] unredirect = no`), closed before a suspend and reopened at the resume.
 * The CPU and GPU governors in `performance` (`/etc/default/nxd-governor`).
 * Moonlight and the L4T Megascript in EmulationStation's **Ports**
   (`/sdcard/retrobox/roms/ports`, put there once: delete one and it stays

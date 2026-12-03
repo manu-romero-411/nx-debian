@@ -1,0 +1,7 @@
+# Firmware the mainline variant needs and Debian does not ship, as
+# "URL SHA256 MEMBER TARGET" (see scripts/build-rootfs.sh).
+
+# The XUSB (USB 3 host) firmware of the Mariko: the kernel asks for
+# nvidia/tegra210b01/xusb.bin, which linux-firmware lacks. NVIDIA's L4T R32.7.6
+# has one XUSB firmware for the whole T210 family; L4S ships it under this name.
+https://repo.download.nvidia.com/jetson/t210/pool/main/n/nvidia-l4t-xusb-firmware/nvidia-l4t-xusb-firmware_32.7.6-20241104234540_arm64.deb 298d1a481babdd84e5ae74a64576f3263e3cc08852f3fb39a479655a5b95ef86 lib/firmware/tegra21x_xusb_firmware usr/lib/firmware/nvidia/tegra210b01/xusb.bin

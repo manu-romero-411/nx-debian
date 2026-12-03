@@ -36,6 +36,8 @@ jobs:
         run: tests/version.sh
       - name: DT table images
         run: tests/dtimg.sh
+      - name: Firmware from packages
+        run: tests/firmware.sh
 
   integration:
     name: Rootfs and image tests

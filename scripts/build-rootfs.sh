@@ -232,6 +232,44 @@ if [[ -n "${REQUIRED_DEBS}" ]]; then
             die "variant '${VARIANT}' needs a package '${pattern}' (build it and pass --debs DIR)"
     done
 fi
+# Firmware from outside Debian (config/firmware/<variant>.list): files taken
+# from .deb packages at a pinned hash. One line per file:
+#   URL SHA256 MEMBER TARGET
+# MEMBER is the path in the package, TARGET the one in the rootfs, under usr/
+# (copying a top-level lib/ in would replace the merged-/usr symlink).
+FIRMWARE_LIST="${NXD_CONFIG_DIR}/firmware/${VARIANT}.list"
+if [[ -f "${FIRMWARE_LIST}" ]]; then
+    for tool in curl dpkg-deb sha256sum; do
+        need_cmd "${tool}" "install curl, dpkg and coreutils"
+    done
+    mkdir -p "${STAGE}/nxd-firmware" "${NXD_DOWNLOADS_DIR}/firmware"
+    while read -r url sum member target extra; do
+        [[ -z "${url}" || "${url}" == \#* ]] && continue
+        [[ -n "${target}" && -z "${extra}" && "${sum}" =~ ^[0-9a-f]{64}$ ]] ||
+            die "${FIRMWARE_LIST}: want 'URL SHA256 MEMBER TARGET', got: ${url} ${sum} ${member} ${target} ${extra}"
+        target="${target#/}"
+        [[ "${target}" == usr/* && "${target}" != *..* ]] ||
+            die "${FIRMWARE_LIST}: ${target} must be a path under usr/"
+        [[ "${DRY_RUN}" -eq 1 ]] && continue
+        deb="${NXD_DOWNLOADS_DIR}/firmware/${sum}.deb"
+        if [[ ! -f "${deb}" ]]; then
+            log "downloading ${url##*/}..."
+            curl -fsSL --retry 3 -o "${deb}.part" "${url}" ||
+                { rm -f "${deb}.part"; die "could not download ${url}"; }
+            mv "${deb}.part" "${deb}"
+        fi
+        got="$(sha256sum "${deb}" | cut -d ' ' -f 1)"
+        if [[ "${got}" != "${sum}" ]]; then
+            rm -f "${deb}"
+            die "${url##*/} has sha256 ${got}, not ${sum}"
+        fi
+        install -d "$(dirname "${STAGE}/nxd-firmware/${target}")"
+        dpkg-deb --fsys-tarfile "${deb}" | tar -xO "./${member#./}" > "${STAGE}/nxd-firmware/${target}" ||
+            die "${url##*/} has no ${member}"
+        chmod 644 "${STAGE}/nxd-firmware/${target}"
+        log "firmware: /${target} (from ${url##*/})"
+    done < "${FIRMWARE_LIST}"
+fi
 # What the variant downloads at its first start, done here instead.
 PRELOAD="$(variant_setting "${VARIANT}" NXD_PRELOAD)"
 if [[ -n "${PRELOAD}" && "${NO_PRELOAD}" -eq 0 ]]; then
@@ -318,6 +356,9 @@ for overlay in "${NXD_CONFIG_DIR}/overlay/common" "${NXD_CONFIG_DIR}/overlay/${V
         [[ -e "${entry}" ]] && CMD+=(--customize-hook="copy-in ${entry} /")
     done
 done
+if [[ -d "${STAGE}/nxd-firmware/usr" ]]; then
+    CMD+=(--customize-hook="copy-in ${STAGE}/nxd-firmware/usr /")
+fi
 if [[ "${HAVE_DEBS}" -eq 1 ]]; then
     # shellcheck disable=SC2016
     CMD+=(

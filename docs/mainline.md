@@ -100,6 +100,14 @@ taken from NVIDIA's L4T R32.7.6, and there is the Bluetooth `BCM4356A3.hcd`.
 Which ones the variant needs, and which package of ours carries them, is to
 check against `tegra-linux-mainline` (L4S's Fedora kernel package).
 
+The ones found so far are listed in `config/firmware/mainline.list`: `nxd
+rootfs` downloads each package at its pinned hash and copies the file in. The
+Mariko's XUSB firmware (`nvidia/tegra210b01/xusb.bin`, without which there is
+no USB) is `tegra21x_xusb_firmware` of `nvidia-l4t-xusb-firmware` 32.7.6, the
+only XUSB firmware of R32.7.6. The XHCI driver is a module
+(`config/kernel/switch.config`): built in, it probes from the initramfs,
+before the rootfs with the firmware is mounted.
+
 Other trees looked at: [mojyack's](https://github.com/mojyack/linux) (Erista
 only; the best measured stack on a V1,
 [benchmark](https://github.com/mojyack/gentoo-note/blob/main/misc/nx/docs/benchmark-20261026.md))
@@ -113,13 +121,20 @@ Lite, without Wi-Fi or 3D, before the 7.4 work).
 `nxd rootfs --variant mainline` builds Debian with the XFCE desktop, without
 L4T.
 
-### 1. Kernel and Mesa packages (done, not yet booted)
+### 1. Kernel and Mesa packages (done)
 
 `nxd kernel` and `nxd mesa`, with their CI. The kernel builds from Linux-NX
 with the Lite's device tree; L4S's patches apply on Mesa 26.2.6, and the Mesa
 build itself is checked by the CI only.
 
-### 2. Boot on the Lite (built, not yet booted)
+### 2. Boot on the Lite (boots to XFCE)
+
+The first boot on a Lite reached the XFCE desktop: kernel, initramfs, SD card
+root, panel, touch screen and Xorg work. The panel is a portrait one mounted
+sideways; the console follows the device tree (`rotation = <270>`), Xorg's
+modesetting does not, so `config/overlay/mainline` rotates the `DSI-1` output.
+USB did not work: the XUSB firmware above was missing.
+
 
 - The variant installs the kernel package and `nxd-mesa` (`--debs`); Debian's
   Mesa stays underneath, without its own NVK.
@@ -130,7 +145,7 @@ build itself is checked by the CI only.
   networking (SSH), and pstore (ramoops, where Hekate looks for it) keeps the
   log of a crash.
 
-Done when: the panel, the SD card as root, a login over USB.
+Done when: the panel, the SD card as root, a keyboard over USB.
 
 ### 3. GL, Vulkan and the session
 

@@ -12,15 +12,23 @@ builds them as Debian packages.
 
 ```sh
 ./nxd variants --all                         # it is listed as experimental
-./nxd kernel                                 # kernel packages, uImage, nx-plat.dtimg
-./nxd mesa                                   # nxd-mesa (on Debian trixie arm64)
-sudo ./nxd rootfs --variant mainline         # the rootfs builds
-sudo ./nxd image --variant mainline          # refused: no boot path yet
+./nxd kernel --output debs                   # kernel packages, uImage, nx-plat.dtimg
+./nxd mesa --output debs                     # nxd-mesa (on Debian trixie arm64)
+sudo ./nxd rootfs --variant mainline --debs debs
+sudo ./nxd image --variant mainline          # the installer, as for L4T
 ```
 
 The CI builds the kernel and Mesa on arm64 runners whenever their files change
 on this branch (`.github/workflows/kernel.yml`, `mesa.yml`), and keeps the
-results as artifacts.
+results as artifacts: unzip both into one directory and pass it to `--debs`.
+`--debs` skips headers and `linux-libc-dev`, and the variant refuses to build
+without a `linux-image-*` and `nxd-mesa` (`NXD_REQUIRED_DEBS`). In a container
+(`nxd container ...`) the directory must be inside the repository, the only
+one the container sees; `downloads/` and `dist/` are ignored by git.
+
+Flashing it replaces the installed Debian: Nyx has one L4T partition. Its boot
+files go to `/switchroot/debian-mainline/` with their own Hekate entry, so
+those of the L4T install stay on the card.
 
 ## How it differs from the L4T variants
 
@@ -77,8 +85,14 @@ Debian's Mesa back.
 `/switchroot/<name>/`; the script loads `uImage`, `nx-plat.dtimg` and
 `initramfs`. The Hekate entry has `mainline=1`. L4S publishes this stack for
 mainline as `switchroot-fedoranouveau-boot.zip` (`l4s-pipeline`, job
-`bootstack_full_fedoranouveau`), and the initramfs in
-[l4t-initramfs](https://gitlab.com/l4t-community/kernel/l4t-initramfs).
+`bootstack_full_fedoranouveau`); its `bl31.bin`, `bl33.bin` and `boot.txt` are
+kept in `config/boot/mainline/` (its README says where each comes from). The
+initramfs is [l4t-initramfs](https://gitlab.com/l4t-community/kernel/l4t-initramfs),
+the same for both kernels: `nxd image` downloads it and checks it against
+`NXD_MAINLINE_INITRAMFS_SHA256`. `uImage` and `nx-plat.dtimg` are made by
+`nxd image` from the kernel package installed in the rootfs
+(`/boot/vmlinuz-*`, `/usr/lib/linux-image-*/nvidia/*.dtb`), the same way
+`nxd kernel` makes them.
 
 **Firmware** not in linux-firmware: L4S's kernel package installs files in
 `nvidia/tegra210/` and `nvidia/tegra210b01/` (NVDEC, VIC, the GPU of Mariko),
@@ -96,8 +110,8 @@ Lite, without Wi-Fi or 3D, before the 7.4 work).
 
 ### 0. The rootfs (done)
 
-`nxd rootfs --variant mainline` builds Debian with Debian's kernel, Mesa and
-the XFCE desktop, without L4T. `nxd image` refuses it.
+`nxd rootfs --variant mainline` builds Debian with the XFCE desktop, without
+L4T.
 
 ### 1. Kernel and Mesa packages (done, not yet booted)
 
@@ -105,14 +119,13 @@ the XFCE desktop, without L4T. `nxd image` refuses it.
 with the Lite's device tree; L4S's patches apply on Mesa 26.2.6, and the Mesa
 build itself is checked by the CI only.
 
-### 2. Boot on the Lite
+### 2. Boot on the Lite (built, not yet booted)
 
-- The variant installs the kernel package and `nxd-mesa` instead of Debian's
-  kernel and Mesa (`kernel-debian.list`, `mesa.list`).
-- `nxd image` takes the boot files of a variant without L4T from `nxd kernel`
-  (`uImage`, `nx-plat.dtimg`) and from L4S's mainline boot stack (`bl31.bin`,
-  `bl33.bin`, `boot.scr`, `initramfs`), and writes `mainline=1` in the Hekate
-  ini. The rest of the path (FAT32 parts, the SWR-DEB label) is the L4T one.
+- The variant installs the kernel package and `nxd-mesa` (`--debs`); Debian's
+  Mesa stays underneath, without its own NVK.
+- `nxd image` writes the boot files described above and `mainline=1` in the
+  Hekate ini. The rest of the path (FAT32 parts, the SWR-DEB label) is the L4T
+  one. The entry has `fbconsole=0`, so the kernel log shows on the panel.
 - No serial console on a Lite: the first boots are debugged over USB gadget
   networking (SSH), and pstore (ramoops, where Hekate looks for it) keeps the
   log of a crash.

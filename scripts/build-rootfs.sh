@@ -24,6 +24,7 @@ NO_RELEASES=0
 NO_PRELOAD=0
 PRERELEASES=0
 RELEASES_DIR=""
+DEBS_DIR=""
 
 usage() {
     cat << EOF
@@ -42,6 +43,8 @@ Usage: build-rootfs.sh [options]
   --releases-dir D  use the .deb files in D instead of downloading the releases
   --prereleases     use the newest release of each package even if it is a
                     pre-release (by default, only releases that are not)
+  --debs DIR        also install the .deb files in DIR (the kernel and Mesa
+                    that nxd kernel and nxd mesa build, for the mainline variant)
   --no-preload      do not put in the image what the variant downloads or
                     installs at its first start (themes, bezels, shaders and
                     the emulators: big, slow, online)
@@ -65,6 +68,7 @@ while [[ $# -gt 0 ]]; do
         --no-releases) NO_RELEASES=1; shift ;;
         --releases-dir) RELEASES_DIR="${2:?--releases-dir needs a value}"; shift 2 ;;
         --prereleases) PRERELEASES=1; shift ;;
+        --debs) DEBS_DIR="${2:?--debs needs a value}"; shift 2 ;;
         --no-preload) NO_PRELOAD=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         -h | --help) usage; exit 0 ;;
@@ -192,6 +196,41 @@ if [[ -n "${RELEASE_LIST}" && "${NO_RELEASES}" -eq 0 ]]; then
         [[ "${PRERELEASES}" -eq 0 ]] || FETCH_ARGS+=(--prereleases)
         "${SCRIPT_DIR}/fetch-releases.sh" "${FETCH_ARGS[@]}" "${RELEASE_LIST}" "${STAGE}/nxd-debs"
     fi
+fi
+# Local packages (--debs): installed with the release ones. A variant can
+# require some of them (NXD_REQUIRED_DEBS, package name globs).
+REQUIRED_DEBS="$(variant_setting "${VARIANT}" NXD_REQUIRED_DEBS)"
+if [[ -n "${DEBS_DIR}" ]]; then
+    [[ -d "${DEBS_DIR}" ]] || die "no such directory: ${DEBS_DIR}"
+    compgen -G "${DEBS_DIR}/*.deb" > /dev/null || die "no .deb files in ${DEBS_DIR}"
+    need_cmd dpkg-deb "install dpkg"
+    mkdir -p "${STAGE}/nxd-debs"
+    for deb in "${DEBS_DIR}"/*.deb; do
+        name="$(dpkg-deb -f "${deb}" Package)" || die "not a .deb package: ${deb}"
+        # Debug symbols and headers are not wanted in the image.
+        case "${name}" in
+            *-dbg | *-dbgsym | linux-headers-* | linux-libc-dev) continue ;;
+        esac
+        cp "${deb}" "${STAGE}/nxd-debs/"
+    done
+    chmod 644 "${STAGE}/nxd-debs"/*.deb
+    HAVE_DEBS=1
+fi
+if [[ -n "${REQUIRED_DEBS}" ]]; then
+    read -r -a required <<< "${REQUIRED_DEBS}"
+    for pattern in "${required[@]}"; do
+        found=0
+        for deb in "${STAGE}"/nxd-debs/*.deb; do
+            [[ -f "${deb}" ]] || continue
+            # shellcheck disable=SC2053 # the pattern is a glob on purpose
+            if [[ "$(dpkg-deb -f "${deb}" Package)" == ${pattern} ]]; then
+                found=1
+                break
+            fi
+        done
+        [[ "${found}" -eq 1 || "${DRY_RUN}" -eq 1 ]] ||
+            die "variant '${VARIANT}' needs a package '${pattern}' (build it and pass --debs DIR)"
+    done
 fi
 # What the variant downloads at its first start, done here instead.
 PRELOAD="$(variant_setting "${VARIANT}" NXD_PRELOAD)"

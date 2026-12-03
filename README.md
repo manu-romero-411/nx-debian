@@ -36,7 +36,7 @@ Hekate. Two images are built: an XFCE desktop and a Retrobox console image.
 | Branch | What it is |
 | :--- | :--- |
 | `main` | The L4T images (4.9 kernel, NVIDIA driver). What the releases are built from. |
-| `mainline` | Experimental: an extra `mainline` variant with a mainline kernel and Mesa (nouveau, NVK) from L4S (Linux-NX), aimed at the Switch Lite. The kernel and Mesa packages build; it does not boot yet. See [docs/mainline.md](docs/mainline.md). |
+| `mainline` | Experimental: an extra `mainline` variant with a mainline kernel and Mesa (nouveau, NVK) from L4S (Linux-NX), aimed at the Switch Lite. The kernel, Mesa and the installer build; it is not yet booted on hardware. See [docs/mainline.md](docs/mainline.md). |
 
 ---
 
@@ -119,7 +119,7 @@ one.
 | :--- | :--- | :--- | :--- |
 | **`xfce`** | XFCE4 desktop | `switch` | `switch` (a build at a terminal asks for the user name and the password) |
 | **`retrobox`** | Openbox starting [Retrobox](https://github.com/RetroboxProject), with RetroArch and its base cores | `retrobox` | `retrobox` |
-| **`mainline`** (experimental, rootfs only) | XFCE4 desktop on Debian's kernel, Xorg and Mesa, no L4T | `switch` | `switch` |
+| **`mainline`** (experimental, not yet booted) | XFCE4 desktop on the Linux-NX kernel and L4S's Mesa (`nxd-mesa`), no L4T | `switch` | `switch` |
 
 Both log the user in automatically, and the hostname is `nintendo-switch`. In
 `xfce`, the gamepad can act as a mouse (`switch-joystick-mouse`). In
@@ -186,9 +186,10 @@ that are not pre-releases; `--prereleases` (for example
 of each, which is what you want while Retrobox is still gaining features.
 
 The experimental `mainline` variant is left out of `nxd build` and of the CI.
-Build its rootfs with `sudo ./nxd rootfs --variant mainline`, its kernel with
-`./nxd kernel` and its Mesa with `./nxd mesa`; `nxd image` refuses it until it
-has a boot path ([docs/mainline.md](docs/mainline.md)).
+Build its kernel with `./nxd kernel --output debs` and its Mesa with
+`./nxd mesa --output debs` (or take both from the CI artifacts), then
+`sudo ./nxd rootfs --variant mainline --debs debs` and
+`sudo ./nxd image --variant mainline` ([docs/mainline.md](docs/mainline.md)).
 
 Hekate is left out of the installers; `--with-hekate` puts the latest release
 in them, and the installer is then named `...-installer-hekate.zip`.

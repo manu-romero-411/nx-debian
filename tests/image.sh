@@ -33,6 +33,12 @@ check_not() {
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
+# The test variants live in a copy of the configuration.
+CONFIG="${tmp}/config"
+cp -r "${NXD_ROOT}/config" "${CONFIG}"
+printf 'NXD_VARIANT_DESCRIPTION="fake"\nNXD_VARIANT_LISTS="base"\n' > "${CONFIG}/variants/fake.conf"
+export NXD_CONFIG_DIR="${CONFIG}"
+
 # A rootfs with what the image needs from switch-bsp.
 tree="${tmp}/tree"
 bootstack="${tree}/opt/switchroot/bootstack"
@@ -94,9 +100,6 @@ check "the zip checksum is right" bash -c "cd '${OUT}/fake' && grep installer.zi
 check "the work directory is gone" test ! -d "${OUT}/fake/image-work"
 
 # nxd build: the files to publish, from the rootfs that is already there.
-CONFIG="${tmp}/config"
-cp -r "${NXD_ROOT}/config" "${CONFIG}"
-printf 'NXD_VARIANT_DESCRIPTION="fake"\nNXD_VARIANT_LISTS="base"\n' > "${CONFIG}/variants/fake.conf"
 DIST="${tmp}/dist"
 NXD_CONFIG_DIR="${CONFIG}" NXD_DIST_PREFIX=test-prefix "${NXD}" build --variant fake --skip-rootfs --no-hekate \
     --size 40M --output "${OUT}" --dist "${DIST}" --clean > "${tmp}/build.log" 2>&1 ||
@@ -155,6 +158,69 @@ check "build names an installer with Hekate ...-installer-hekate.zip" test -f "$
 check "...and not the plain name" test ! -f "${DIST2}/test-prefix-fake-installer.zip"
 tar -C "${tree}" --numeric-owner -cf "${OUT}/fake/rootfs.tar" .
 check_not "a missing rootfs is refused" "${NXD}" image --variant nope --output "${OUT}" --no-hekate
+
+# A variant without L4T: L4S's boot files, a uImage and nx-plat.dtimg made from
+# the kernel package in the rootfs, and the given initramfs.
+printf 'NXD_VARIANT_DESCRIPTION="fake mainline"\nNXD_VARIANT_LISTS="base"\nNXD_L4T=0\nNXD_KERNEL_CMDLINE_EXTRA="net.ifnames=0"\n' \
+    > "${CONFIG}/variants/fakeml.conf"
+mltree="${tmp}/mltree"
+release="7.4.0-nxd-test"
+dtb_dir="${mltree}/usr/lib/linux-image-${release}/nvidia"
+mkdir -p "${mltree}/boot" "${dtb_dir}" "${mltree}/etc"
+printf 'LABEL=SWR-DEB / ext4 noatime 0 1\n' > "${mltree}/etc/fstab"
+printf 'fake arm64 Image\n' | gzip -9 > "${mltree}/boot/vmlinuz-${release}"
+for dtb in tegra210-odin tegra210b01-odin tegra210b01-vali tegra210b01-fric; do
+    printf '\xd0\x0d\xfe\xed%s' "${dtb}" > "${dtb_dir}/${dtb}.dtb"
+done
+printf 'fake initramfs\n' > "${tmp}/initramfs"
+mkdir -p "${OUT}/fakeml"
+tar -C "${mltree}" --numeric-owner -cf "${OUT}/fakeml/rootfs.tar" .
+env -u NXD_KERNEL_CMDLINE_EXTRA NXD_CONFIG_DIR="${CONFIG}" "${NXD}" image --variant fakeml --output "${OUT}" \
+    --no-hekate --size 40M --initramfs "${tmp}/initramfs" > "${tmp}/ml.log" 2>&1 ||
+    { cat "${tmp}/ml.log"; bad "the mainline image was built"; }
+mkdir "${tmp}/ml"
+unzip -q "${OUT}/fakeml/installer.zip" -d "${tmp}/ml" 2> /dev/null || true
+MLBOOT="${tmp}/ml/switchroot/debian"
+for file in bl31.bin bl33.bin initramfs uImage nx-plat.dtimg boot.scr; do
+    check "mainline: ${file} is in the boot directory" test -s "${MLBOOT}/${file}"
+done
+check "mainline: bl33 is L4S's" cmp -s "${MLBOOT}/bl33.bin" "${NXD_ROOT}/config/boot/mainline/bl33.bin"
+check "mainline: the initramfs is the given one" cmp -s "${MLBOOT}/initramfs" "${tmp}/initramfs"
+check "mainline: the uImage holds the uncompressed kernel" \
+    bash -c "tail -c +65 '${MLBOOT}/uImage' | cmp -s - <(printf 'fake arm64 Image\n')"
+check "mainline: the uImage is named after the release" grep -q "nxd-${release}" "${MLBOOT}/uImage"
+check "mainline: the dtimg holds the four device trees" \
+    python3 -c "
+import struct, sys
+data = open(sys.argv[1], 'rb').read()
+sys.exit(0 if struct.unpack('>I', data[16:20])[0] == 4 else 1)" "${MLBOOT}/nx-plat.dtimg"
+check "mainline: the ini sets mainline=1" grep -q '^mainline=1' "${tmp}/ml/bootloader/ini/debian.ini"
+MLSCR="$(tail -c +73 "${MLBOOT}/boot.scr")"
+check "mainline: boot.scr defaults to our id" grep -q 'setenv id SWR-DEB' <<< "${MLSCR}"
+check "mainline: boot.scr got the variant's extra argument" grep -q '"selinux=0 net.ifnames=0 "' <<< "${MLSCR}"
+check_not "mainline: boot.scr did not get the L4T flags" grep -q 'SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE' <<< "${MLSCR}"
+
+check_not "mainline: an initramfs with another hash is refused" env NXD_CONFIG_DIR="${CONFIG}" \
+    NXD_MAINLINE_INITRAMFS_URL="file://${tmp}/initramfs" NXD_DOWNLOADS_DIR="${tmp}/ml-downloads" \
+    "${NXD}" image --variant fakeml --output "${OUT}" --no-hekate --size 40M
+check "mainline: the right initramfs hash is accepted" env NXD_CONFIG_DIR="${CONFIG}" \
+    NXD_MAINLINE_INITRAMFS_URL="file://${tmp}/initramfs" NXD_DOWNLOADS_DIR="${tmp}/ml-downloads" \
+    NXD_MAINLINE_INITRAMFS_SHA256="$(sha256sum "${tmp}/initramfs" | cut -d ' ' -f 1)" \
+    "${NXD}" image --variant fakeml --output "${OUT}" --no-hekate --size 40M
+printf 'fake arm64 Image\n' | gzip -9 > "${mltree}/boot/vmlinuz-${release}.old"
+tar -C "${mltree}" --numeric-owner -cf "${OUT}/fakeml/rootfs.tar" .
+check_not "mainline: two kernels are refused" env NXD_CONFIG_DIR="${CONFIG}" "${NXD}" image --variant fakeml \
+    --output "${OUT}" --no-hekate --size 40M --initramfs "${tmp}/initramfs"
+rm -f "${mltree}/boot/vmlinuz-${release}.old" "${dtb_dir}/tegra210b01-vali.dtb"
+tar -C "${mltree}" --numeric-owner -cf "${OUT}/fakeml/rootfs.tar" .
+check_not "mainline: a missing device tree is refused" env NXD_CONFIG_DIR="${CONFIG}" "${NXD}" image --variant fakeml \
+    --output "${OUT}" --no-hekate --size 40M --initramfs "${tmp}/initramfs"
+rm -rf "${mltree:?}/boot"
+tar -C "${mltree}" --numeric-owner -cf "${OUT}/fakeml/rootfs.tar" .
+check_not "mainline: a rootfs without a kernel is refused" env NXD_CONFIG_DIR="${CONFIG}" "${NXD}" image --variant fakeml \
+    --output "${OUT}" --no-hekate --size 40M --initramfs "${tmp}/initramfs"
+check_not "--initramfs is refused for an L4T variant" "${NXD}" image --variant fake --output "${OUT}" \
+    --no-hekate --size 40M --initramfs "${tmp}/initramfs"
 
 printf '\n%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [[ "${FAIL}" -eq 0 ]]

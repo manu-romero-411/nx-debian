@@ -47,6 +47,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 SOURCE="${SOURCE:-${NXD_DOWNLOADS_DIR}/${NXD_MESA_TAG}}"
+# Later steps change directory, so a relative --output must be resolved now.
+OUTPUT="$(realpath -m "${OUTPUT}")"
 [[ "$(dpkg --print-architecture)" == "${NXD_ARCH}" ]] ||
     die "build nxd-mesa on ${NXD_ARCH} (it links against the system's libraries)"
 for cmd in git meson ninja dpkg-deb dpkg-shlibdeps; do

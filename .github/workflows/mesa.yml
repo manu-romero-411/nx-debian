@@ -42,11 +42,13 @@ jobs:
             libwayland-dev wayland-protocols libwayland-egl-backend-dev \
             libglvnd-dev libvulkan-dev dpkg-dev
       - uses: actions/checkout@v4
+      # runner.temp is a host path that the container does not see, so the
+      # package goes to a folder inside the workspace instead.
       - name: Build
-        run: ./nxd mesa --output "${{ runner.temp }}/mesa"
+        run: ./nxd mesa --output dist/mesa
       - name: Keep the package
         uses: actions/upload-artifact@v4
         with:
           name: nxd-mesa-${{ github.sha }}
-          path: ${{ runner.temp }}/mesa/*.deb
+          path: dist/mesa/*.deb
           if-no-files-found: error

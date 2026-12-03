@@ -62,15 +62,17 @@ Why:
 
 Facts to keep in mind:
 
-- NVK does not officially support Tegra. NVK on T210 is being worked on
-  upstream for the Switch, and it is mostly missing kernel fixes (Mesa work
-  item 14105).
-- Tegra210B01 (Mariko: V2, Lite, OLED) is not in mainline yet; the patches are
-  under review. Phase 1 targets Erista (V1).
+- The kernel is not ours: nx-debian pins mojyack's Tegra210 tree (linux-next
+  with the Switch's drivers and the GM20B fixes NVK needs) and its Mesa branch,
+  and keeps only a small patch set on top. Keeping a kernel tree is more time
+  than this project has.
+- That tree supports Erista (V1) only. Tegra210B01 (Mariko: V2, Lite, OLED) is
+  in review upstream and in Linux-NX; its layer is ported as patches. The
+  maintainer's console is a Lite, so the variant targets the Lite first.
 
-Make it the default when the mainline variant boots on Erista and Mariko and
-covers the hardware table of mainline.md; drop it if the kernel tree it
-depends on stops being maintained.
+Make it the default when the mainline variant boots on the Lite and covers the
+hardware table of mainline.md; drop it if the kernel tree it depends on
+stops being maintained.
 
 ## The images' own changes live in this repository
 

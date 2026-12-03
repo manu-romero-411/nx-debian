@@ -16,6 +16,8 @@ Usage: nxd COMMAND [options]
   image [options]         turn a rootfs into the SD card installer for Hekate (root)
   build [options]         rootfs + report + image of one or every variant, files to publish (root)
   inspect [options]       report what is inside a built rootfs (no root)
+  kernel [options]        build the mainline variant's kernel as .deb packages (no root)
+  mesa [options]          build the mainline variant's Mesa as nxd-mesa (arm64 Debian)
   container COMMAND ...   run any of these in a Debian trixie container
   variants [--all]        list the variants (--all: the experimental ones too)
   packages VARIANT        print the package set of a variant
@@ -33,6 +35,8 @@ case "${command}" in
     image) exec "${NXD_ROOT}/scripts/build-image.sh" "$@" ;;
     build) exec "${NXD_ROOT}/scripts/build-variants.sh" "$@" ;;
     inspect) exec "${NXD_ROOT}/scripts/inspect-rootfs.sh" "$@" ;;
+    kernel) exec "${NXD_ROOT}/scripts/build-kernel.sh" "$@" ;;
+    mesa) exec "${NXD_ROOT}/scripts/build-mesa.sh" "$@" ;;
     container) exec "${NXD_ROOT}/scripts/in-container.sh" "$@" ;;
     variants)
         case "${1:-}" in

@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Builds the nxd-mesa package: the Mesa of config/mesa/source.conf, installed
+# under its own prefix so it sits next to Debian's Mesa. Run it on Debian
+# trixie arm64 (the CI runs it in a debian:trixie container on an arm64
+# runner): the package links against the libraries of the system it is built
+# on. No root needed, except to install the build dependencies.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/common.sh
+# shellcheck source-path=SCRIPTDIR
+. "${SCRIPT_DIR}/lib/common.sh"
+load_config
+# shellcheck source=../config/mesa/source.conf
+# shellcheck source-path=SCRIPTDIR
+. "${NXD_CONFIG_DIR}/mesa/source.conf"
+
+OUTPUT="${NXD_OUTPUT_DIR}/mesa"
+SOURCE=""
+JOBS="$(nproc)"
+
+usage() {
+    cat << USAGE
+Usage: nxd mesa [options]
+
+  --output DIR     where nxd-mesa_*.deb goes (default: ${OUTPUT})
+  --source DIR     the Mesa tree: cloned there when it does not exist, used as
+                   it is when it does (default: ${NXD_DOWNLOADS_DIR}/mesa)
+  --jobs N         parallel jobs (default: ${JOBS})
+  -h, --help       this text
+
+Tree: ${NXD_MESA_GIT} (${NXD_MESA_REF}), prefix ${NXD_MESA_PREFIX}.
+USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --output) OUTPUT="${2:?missing value}"; shift 2 ;;
+        --source) SOURCE="${2:?missing value}"; shift 2 ;;
+        --jobs) JOBS="${2:?missing value}"; shift 2 ;;
+        -h | --help) usage; exit 0 ;;
+        *) die "unknown option: $1" ;;
+    esac
+done
+
+SOURCE="${SOURCE:-${NXD_DOWNLOADS_DIR}/mesa}"
+[[ "$(dpkg --print-architecture)" == "${NXD_ARCH}" ]] ||
+    die "build nxd-mesa on ${NXD_ARCH} (it links against the system's libraries)"
+for cmd in git meson ninja dpkg-deb dpkg-shlibdeps; do
+    need_cmd "${cmd}" "see the build dependencies in .github/workflows/mesa.yml"
+done
+
+if [[ ! -d "${SOURCE}/.git" ]]; then
+    log "cloning ${NXD_MESA_GIT} (${NXD_MESA_REF})"
+    git clone -q --depth 1 --branch "${NXD_MESA_REF}" "${NXD_MESA_GIT}" "${SOURCE}"
+fi
+commit="$(git -C "${SOURCE}" rev-parse --short=12 HEAD)"
+mesa_version="$(cat "${SOURCE}/VERSION")"
+# Debian versions take no '-': 27.0.0-devel becomes 27.0.0~devel.
+version="${mesa_version//-/\~}+git.${commit}"
+
+build="${OUTPUT}/build"
+stage="${OUTPUT}/stage"
+rm -rf "${build}" "${stage}"
+mkdir -p "${OUTPUT}"
+
+log "configuring Mesa ${mesa_version} (${commit})"
+# shellcheck disable=SC2086 # a list of meson options
+meson setup "${build}" "${SOURCE}" --prefix="${NXD_MESA_PREFIX}" --libdir=lib \
+    ${NXD_MESA_MESON_OPTIONS}
+ninja -C "${build}" -j"${JOBS}"
+DESTDIR="${stage}" meson install -C "${build}" --no-rebuild --quiet
+
+# Debian's Mesa stays installed: the loader must find these libraries first,
+# and the Vulkan loader must know where NVK is (it only reads
+# /usr/share/vulkan/icd.d).
+mkdir -p "${stage}/etc/ld.so.conf.d" "${stage}/usr/share/vulkan/icd.d"
+printf '%s/lib\n' "${NXD_MESA_PREFIX}" > "${stage}/etc/ld.so.conf.d/00-nxd-mesa.conf"
+icd="$(find "${stage}${NXD_MESA_PREFIX}/share/vulkan/icd.d" -name 'nouveau_icd*.json' | head -n 1)"
+[[ -n "${icd}" ]] || die "Mesa installed no NVK ICD file"
+mv "${icd}" "${stage}/usr/share/vulkan/icd.d/nxd_nouveau_icd.json"
+
+# The package's dependencies: the shared libraries the files link against.
+fake="$(mktemp -d)"
+mkdir -p "${fake}/debian"
+printf 'Source: nxd-mesa\n\nPackage: nxd-mesa\nArchitecture: any\n' > "${fake}/debian/control"
+mapfile -t elves < <(find "${stage}" -type f -name '*.so*')
+depends="$(cd "${fake}" && dpkg-shlibdeps -O --ignore-missing-info \
+    -l"${stage}${NXD_MESA_PREFIX}/lib" "${elves[@]}" 2> /dev/null |
+    sed -n 's/^shlibs:Depends=//p')"
+rm -rf "${fake}"
+
+mkdir -p "${stage}/DEBIAN"
+cat > "${stage}/DEBIAN/control" << CONTROL
+Package: nxd-mesa
+Version: ${version}
+Architecture: ${NXD_ARCH}
+Maintainer: nx-debian <https://github.com/manu-romero-411/nx-debian>
+Depends: ${depends}
+Section: libs
+Priority: optional
+Description: Mesa for the Tegra X1 (nouveau, tegra, NVK) for nx-debian
+ Mesa from ${NXD_MESA_GIT} (${NXD_MESA_REF}, ${commit}), installed in
+ ${NXD_MESA_PREFIX} and found before Debian's Mesa. Removing it gives
+ Debian's Mesa back.
+CONTROL
+printf '#!/bin/sh\nset -e\nldconfig\n' > "${stage}/DEBIAN/postinst"
+printf '#!/bin/sh\nset -e\nldconfig\n' > "${stage}/DEBIAN/postrm"
+chmod 0755 "${stage}/DEBIAN/postinst" "${stage}/DEBIAN/postrm"
+
+deb="${OUTPUT}/nxd-mesa_${version}_${NXD_ARCH}.deb"
+dpkg-deb --root-owner-group --build "${stage}" "${deb}" > /dev/null
+log "built ${deb}"

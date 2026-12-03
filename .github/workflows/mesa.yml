@@ -1,0 +1,50 @@
+name: Mainline Mesa
+
+# Builds nxd-mesa (nxd mesa) for the mainline variant in Debian trixie on an
+# arm64 runner, so it links against the libraries the image has.
+on:
+  push:
+    branches: [mainline]
+    paths:
+      - config/mesa/**
+      - scripts/build-mesa.sh
+      - .github/workflows/mesa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mesa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mesa:
+    name: Build nxd-mesa
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 120
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential meson ninja-build pkg-config \
+            python3-mako python3-yaml python3-packaging bison flex glslang-tools \
+            rustc cargo bindgen cbindgen libclang-dev \
+            libdrm-dev libexpat1-dev zlib1g-dev libzstd-dev libelf-dev \
+            libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxrandr-dev \
+            libxshmfence-dev libxxf86vm-dev libxcb1-dev libxcb-dri3-dev \
+            libxcb-present-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev \
+            libxcb-xfixes0-dev libxcb-glx0-dev libxcb-keysyms1-dev \
+            libwayland-dev wayland-protocols libwayland-egl-backend-dev \
+            libglvnd-dev libvulkan-dev dpkg-dev
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./nxd mesa --output "${{ runner.temp }}/mesa"
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: nxd-mesa-${{ github.sha }}
+          path: ${{ runner.temp }}/mesa/*.deb
+          if-no-files-found: error

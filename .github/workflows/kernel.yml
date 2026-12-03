@@ -1,0 +1,45 @@
+name: Mainline kernel
+
+# Builds the kernel of the mainline variant (nxd kernel) on an arm64 runner,
+# so nothing is cross-compiled, and keeps the packages as an artifact.
+on:
+  push:
+    branches: [mainline]
+    paths:
+      - config/kernel/**
+      - scripts/build-kernel.sh
+      - .github/workflows/kernel.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    name: Build the kernel packages
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev dwarves \
+            dpkg-dev rsync cpio kmod python3
+      - name: Build
+        run: ./nxd kernel --output "${{ runner.temp }}/kernel"
+      - name: Keep the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/kernel/*.deb
+            ${{ runner.temp }}/kernel/*.dtb
+            ${{ runner.temp }}/kernel/config
+            ${{ runner.temp }}/kernel/kernelrelease
+          if-no-files-found: error

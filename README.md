@@ -36,7 +36,7 @@ Hekate. Two images are built: an XFCE desktop and a Retrobox console image.
 | Branch | What it is |
 | :--- | :--- |
 | `main` | The L4T images (4.9 kernel, NVIDIA driver). What the releases are built from. |
-| `mainline` | Experimental: an extra `mainline` variant with a mainline kernel and Mesa (nouveau, NVK later). Rootfs only, it does not boot yet. See [docs/mainline.md](docs/mainline.md). |
+| `mainline` | Experimental: an extra `mainline` variant with a mainline kernel (mojyack's Tegra210 tree) and Mesa (nouveau, NVK), aimed at the Switch Lite. The kernel and Mesa packages build; it does not boot yet. See [docs/mainline.md](docs/mainline.md). |
 
 ---
 
@@ -186,8 +186,9 @@ that are not pre-releases; `--prereleases` (for example
 of each, which is what you want while Retrobox is still gaining features.
 
 The experimental `mainline` variant is left out of `nxd build` and of the CI.
-Build its rootfs with `sudo ./nxd rootfs --variant mainline`; `nxd image`
-refuses it until it has a boot path ([docs/mainline.md](docs/mainline.md)).
+Build its rootfs with `sudo ./nxd rootfs --variant mainline`, its kernel with
+`./nxd kernel` and its Mesa with `./nxd mesa`; `nxd image` refuses it until it
+has a boot path ([docs/mainline.md](docs/mainline.md)).
 
 Hekate is left out of the installers; `--with-hekate` puts the latest release
 in them, and the installer is then named `...-installer-hekate.zip`.

@@ -73,6 +73,11 @@ own go in `config/kernel/patches/`:
   chip's interrupt line (PK4), as x1SteamOS has.
 - `0003-otg-path-logging.patch`: logs the PD chip and BQ24193 registers along
   the OTG path. To drop once USB works.
+- `0004-vali-otg-vbus-from-5v3.patch`: Horizon powers OTG VBUS on the Lite
+  from the 5V3 rail (GPIO X3, `Vdd5V3En`, "OTG VBUS Power" on Switchbrew),
+  the PD driver's `vbus-source` supply, not from the BQ24193 boost. The Lite's
+  PD node loses its `vbus-supply` (the boost), which the driver now treats
+  as optional.
 
 Besides the `.deb` packages, `nxd kernel` writes the two boot files of the
 Switchroot boot stack: `uImage` (mkimage, load address 0x80200000) and
@@ -148,7 +153,8 @@ USB did not work: the XUSB firmware above was missing, and then the PD
 driver kept dropping the host role (the patch above). With both fixed, OTG
 host still fails: the BQ24193 boost sources VBUS (REG08 in OTG mode, no
 fault), but within a second the PD chip reports every register cleared and
-a pull, then detects the device again, in a loop. Open, asked upstream.
+a pull, then detects the device again, in a loop. The boost should not be
+on at all on the Lite: see `0004` above.
 
 
 - The variant installs the kernel package and `nxd-mesa` (`--debs`); Debian's

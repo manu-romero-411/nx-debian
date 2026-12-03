@@ -1,0 +1,65 @@
+From 3dff9edcc396506ec2df2ae399244f9e30daf6c5 Mon Sep 17 00:00:00 2001
+From: nx-debian <nx-debian@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 22:04:28 +0000
+Subject: [PATCH] bm92txx, tegra210b01-vali: OTG VBUS from the 5V3 rail only
+
+Horizon powers OTG VBUS on Hoag from the 5V3 rail (GPIO X3, Vdd5V3En,
+"OTG VBUS Power"), which the driver already enables as the vbus-source
+supply. Turning the BQ24193 boost on as well made the PD controller
+drop the OTG device about a second later, in a loop.
+
+Make the vbus supply optional in the driver and remove it from the Lite.
+---
+ arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts |  7 +++++++
+ drivers/usb/typec/bm92txx.c                     | 12 ++++++++++--
+ 2 files changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+index fc3290da9..92f268c0c 100644
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+@@ -54,6 +54,13 @@ bm92t: bm92t@18 {
+ 			/* Its interrupt line is open drain, active low. */
+ 			pinctrl-names = "default";
+ 			pinctrl-0 = <&vali_bm92_irq_default>;
++			/*
++			 * Horizon powers OTG VBUS on Hoag from the 5V3 rail
++			 * (GPIO X3, Vdd5V3En "OTG VBUS Power"), the vbus-source
++			 * supply, not from the BQ24193 boost: with the boost on
++			 * as well, the PD controller drops the OTG device.
++			 */
++			/delete-property/ vbus-supply;
+ 			/delete-property/ rohm,dp-signal-toggle-on-resume;
+ 			rohm,dp-disable;
+ 			rohm,pd-5v-current-limit-ma = <2000>;
+diff --git a/drivers/usb/typec/bm92txx.c b/drivers/usb/typec/bm92txx.c
+index 7fd421a73..2a47409a3 100644
+--- a/drivers/usb/typec/bm92txx.c
++++ b/drivers/usb/typec/bm92txx.c
+@@ -2418,13 +2418,21 @@ static int bm92t_probe(struct i2c_client *client)
+ 		batt_chg_reg = NULL;
+ 	}
+ 
+-	vbus_reg = devm_regulator_get(&client->dev, "vbus");
++	/*
++	 * Optional: on Mariko the OTG VBUS comes from the 5V3 rail (the
++	 * vbus-source supply) through the controller's own source switch.
++	 */
++	vbus_reg = devm_regulator_get_optional(&client->dev, "vbus");
+ 	if (IS_ERR(vbus_reg)) {
+ 		err = PTR_ERR(vbus_reg);
+ 		if (err == -EPROBE_DEFER)
+ 			return err;
+ 
+-		dev_err(&client->dev, "vbus reg not registered: %d\n", err);
++		if (err == -ENODEV)
++			dev_info(&client->dev, "no vbus regulator provided\n");
++		else
++			dev_err(&client->dev, "vbus reg not registered: %d\n",
++				err);
+ 		vbus_reg = NULL;
+ 	}
+ 
+-- 
+2.43.0
+

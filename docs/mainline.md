@@ -61,7 +61,14 @@ rails (`joycon-serdev`), the panel (`panel-nx-dsi`), the Mariko Wi-Fi fixes and
 the GM20B work in nouveau (devfreq, L2 and page table fixes, interconnects).
 `config/kernel/switch.config` adds only what the images need on top (Bluetooth
 pads); `nxd kernel` checks every line of it after the merge. Patches of our
-own, if any, go in `config/kernel/patches/`.
+own go in `config/kernel/patches/`:
+
+- `0001-bm92txx-otg-host-role.patch`: the USB-C PD driver only sourced VBUS
+  and took the host role on a plug alert, which the Lite's chip often does
+  not raise for an OTG adapter, so the port bounced between host and none
+  every two seconds and nothing behind the adapter enumerated. It keeps VBUS
+  and the host role while an OTG device is reported, and logs each VBUS
+  change and disconnect with its caller.
 
 Besides the `.deb` packages, `nxd kernel` writes the two boot files of the
 Switchroot boot stack: `uImage` (mkimage, load address 0x80200000) and
@@ -133,7 +140,8 @@ The first boot on a Lite reached the XFCE desktop: kernel, initramfs, SD card
 root, panel, touch screen and Xorg work. The panel is a portrait one mounted
 sideways; the console follows the device tree (`rotation = <270>`), Xorg's
 modesetting does not, so `config/overlay/mainline` rotates the `DSI-1` output.
-USB did not work: the XUSB firmware above was missing.
+USB did not work: the XUSB firmware above was missing, and then the PD
+driver kept dropping the host role (the patch above).
 
 
 - The variant installs the kernel package and `nxd-mesa` (`--debs`); Debian's

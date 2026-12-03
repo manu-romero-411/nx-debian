@@ -1,0 +1,115 @@
+From adb042e7f00e967600fcd419871b981a9dd4ecbb Mon Sep 17 00:00:00 2001
+From: nx-debian <nx-debian@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:10:55 +0000
+Subject: [PATCH] usb: typec: bm92txx: keep the host role while an OTG device
+ is inserted
+
+On the Switch Lite the PD chip often reports an inserted OTG device
+without a plug alert, and the driver only sourced VBUS and took the
+host role on that alert. The port then never became a host, or bounced
+between host and none, and USB devices behind an OTG adapter never
+enumerated.
+
+Source VBUS and connect as host whenever the chip reports source mode
+with an OTG device inserted, and do not tear the port down on a pull
+or a forced check that still reports one. Log every VBUS change and
+disconnect with its caller, to trace what turns the port off.
+---
+ drivers/usb/typec/bm92txx.c | 43 ++++++++++++++++++++++++++++++-------
+ 1 file changed, 35 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/usb/typec/bm92txx.c b/drivers/usb/typec/bm92txx.c
+index 9d7f6fdad..84d77aa81 100644
+--- a/drivers/usb/typec/bm92txx.c
++++ b/drivers/usb/typec/bm92txx.c
+@@ -594,6 +594,14 @@ static inline bool bm92t_is_plugged(const short status1_data)
+ 	return (status1_data & STATUS1_INSERT);
+ }
+ 
++/* Source mode with an OTG device inserted: the port must stay a host. */
++static inline bool bm92t_is_otg(const short status1_data,
++				const short status2_data)
++{
++	return (status1_data & STATUS1_SRC_MODE) &&
++	       (status2_data & STATUS2_OTG_INSERT);
++}
++
+ static inline bool bm92t_is_ufp(const short status1_data)
+ {
+ 	return (((status1_data & STATUS1_DR_MASK) >> STATUS1_DR_SHIFT) ==
+@@ -745,11 +753,12 @@ static int bm92t_set_vbus_enable(struct bm92t_info *info, bool enable)
+ 	int ret = 0;
+ 	bool is_enabled;
+ 
+-	dev_dbg(&info->i2c_client->dev,
+-		"%s VBUS\n", enable ? "Enabling" : "Disabling");
+-
+ 	if (info->vbus_reg != NULL) {
+ 		is_enabled = regulator_is_enabled(info->vbus_reg);
++		if (enable != is_enabled)
++			dev_info(&info->i2c_client->dev, "%s VBUS (%pS)\n",
++				 enable ? "Enabling" : "Disabling",
++				 __builtin_return_address(0));
+ 		if (enable && !is_enabled)
+ 			ret = regulator_enable(info->vbus_reg);
+ 		else if (!enable && is_enabled)
+@@ -1226,6 +1235,9 @@ static void bm92t_connect(struct bm92t_info *info, unsigned short status1_data)
+ static void bm92t_disconnect(struct bm92t_info *info, unsigned short status1_data)
+ {
+ 	if (info->partner) {
++		dev_info(&info->i2c_client->dev,
++			 "Disconnect, Status1= 0x%04X (%pS)\n", status1_data,
++			 __builtin_return_address(0));
+ 		typec_unregister_partner(info->partner);
+ 		info->partner = NULL;
+ 	}
+@@ -1334,7 +1346,14 @@ static void bm92t_event_handler(struct work_struct *work)
+ 
+ 	/* Check if cable removed */
+ 	if (alert_data & ALERT_PLUGPULL) {
+-		if (!bm92t_is_plugged(status1_data)) { /* Pull event */
++		if (!bm92t_is_plugged(status1_data) &&
++		    bm92t_is_otg(status1_data, status2_data)) {
++			/* A pull that still reports an OTG device: keep it. */
++			dev_info(dev, "Pull with OTG inserted, ignored\n");
++			bm92t_set_vbus_enable(info, true);
++			bm92t_connect(info, status1_data);
++			goto ret;
++		} else if (!bm92t_is_plugged(status1_data)) { /* Pull event */
+ src_fault:
+ 			/* Cancel any pending charging enable work */
+ 			cancel_delayed_work(&info->power_work);
+@@ -1393,10 +1412,17 @@ static void bm92t_event_handler(struct work_struct *work)
+ 			break;
+ 		}
+ 
+-		if (status1_data & STATUS1_SRC_MODE &&
+-		    status2_data & STATUS2_OTG_INSERT) {
++		if (bm92t_is_otg(status1_data, status2_data)) {
+ 			info->first_init = false;
+-			dev_info(dev, "Device in OTG mode (no alert)\n");
++			/*
++			 * An OTG device without a plug alert (it was missed or
++			 * the chip did not raise it): source VBUS and take the
++			 * host role, as the plug event does.
++			 */
++			if (!info->partner || !bm92t_get_vbus_enabled(info))
++				dev_info(dev, "Device in OTG mode (no alert)\n");
++			bm92t_set_vbus_enable(info, true);
++			bm92t_connect(info, status1_data);
+ 			break;
+ 		}
+ 
+@@ -1435,7 +1461,8 @@ static void bm92t_event_handler(struct work_struct *work)
+ 		}
+ 
+ 		/* Check if forced workqueue and unplugged */
+-		if (!alert_data && !bm92t_is_plugged(status1_data))
++		if (!alert_data && !bm92t_is_plugged(status1_data) &&
++		    !bm92t_is_otg(status1_data, status2_data))
+ 			bm92t_disconnect(info, status1_data);
+ 		break;
+ 
+-- 
+2.43.0
+

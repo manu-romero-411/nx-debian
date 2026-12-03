@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the nxd-mesa package: the Mesa of config/mesa/source.conf, installed
-# under its own prefix so it sits next to Debian's Mesa. Run it on Debian
+# Builds the nxd-mesa package: the Mesa release of config/mesa/source.conf with
+# L4S's patches, installed under its own prefix so it sits next to Debian's
+# Mesa. Run it on Debian
 # trixie arm64 (the CI runs it in a debian:trixie container on an arm64
 # runner): the package links against the libraries of the system it is built
 # on. No root needed, except to install the build dependencies.
@@ -24,12 +25,14 @@ usage() {
 Usage: nxd mesa [options]
 
   --output DIR     where nxd-mesa_*.deb goes (default: ${OUTPUT})
-  --source DIR     the Mesa tree: cloned there when it does not exist, used as
-                   it is when it does (default: ${NXD_DOWNLOADS_DIR}/mesa)
+  --source DIR     the Mesa tree: cloned and patched there when it does not
+                   exist, used as it is when it does
+                   (default: ${NXD_DOWNLOADS_DIR}/mesa-<tag>)
   --jobs N         parallel jobs (default: ${JOBS})
   -h, --help       this text
 
-Tree: ${NXD_MESA_GIT} (${NXD_MESA_REF}), prefix ${NXD_MESA_PREFIX}.
+Mesa ${NXD_MESA_TAG} with the patches of ${NXD_MESA_PATCHES_GIT}
+(${NXD_MESA_PATCHES_COMMIT:0:12}), prefix ${NXD_MESA_PREFIX}.
 USAGE
 }
 
@@ -43,21 +46,45 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-SOURCE="${SOURCE:-${NXD_DOWNLOADS_DIR}/mesa}"
+SOURCE="${SOURCE:-${NXD_DOWNLOADS_DIR}/${NXD_MESA_TAG}}"
 [[ "$(dpkg --print-architecture)" == "${NXD_ARCH}" ]] ||
     die "build nxd-mesa on ${NXD_ARCH} (it links against the system's libraries)"
 for cmd in git meson ninja dpkg-deb dpkg-shlibdeps; do
     need_cmd "${cmd}" "see the build dependencies in .github/workflows/mesa.yml"
 done
 
-if [[ ! -d "${SOURCE}/.git" ]]; then
-    log "cloning ${NXD_MESA_GIT} (${NXD_MESA_REF})"
-    git clone -q --depth 1 --branch "${NXD_MESA_REF}" "${NXD_MESA_GIT}" "${SOURCE}"
-fi
+# fetch_tree: the release at its tag, checked against the pinned commit, with
+# L4S's patches applied. A tree that already exists is used as it is.
+fetch_tree() {
+    local patches patch found=0
+    if [[ -d "${SOURCE}/.git" ]]; then
+        log "using the tree in ${SOURCE}"
+        return
+    fi
+    log "cloning ${NXD_MESA_GIT} (${NXD_MESA_TAG})"
+    git clone -q --depth 1 --branch "${NXD_MESA_TAG}" "${NXD_MESA_GIT}" "${SOURCE}"
+    [[ "$(git -C "${SOURCE}" rev-parse HEAD)" == "${NXD_MESA_COMMIT}" ]] ||
+        die "${NXD_MESA_TAG} is not ${NXD_MESA_COMMIT}: the tag moved"
+
+    patches="$(mktemp -d)"
+    git -C "${patches}" init -q
+    git -C "${patches}" fetch -q --depth 1 "${NXD_MESA_PATCHES_GIT}" "${NXD_MESA_PATCHES_COMMIT}"
+    git -C "${patches}" checkout -q --detach FETCH_HEAD
+    for patch in "${patches}"/0*.patch; do
+        [[ -f "${patch}" ]] || continue
+        found=1
+        git -C "${SOURCE}" apply "${patch}" ||
+            die "$(basename "${patch}") does not apply on ${NXD_MESA_TAG}"
+    done
+    rm -rf "${patches}"
+    [[ "${found}" -eq 1 ]] || die "no patches found in ${NXD_MESA_PATCHES_GIT}"
+}
+
+fetch_tree
 commit="$(git -C "${SOURCE}" rev-parse --short=12 HEAD)"
 mesa_version="$(cat "${SOURCE}/VERSION")"
 # Debian versions take no '-': 27.0.0-devel becomes 27.0.0~devel.
-version="${mesa_version//-/\~}+git.${commit}"
+version="${mesa_version//-/\~}+l4s.${NXD_MESA_PATCHES_COMMIT:0:12}"
 
 build="${OUTPUT}/build"
 stage="${OUTPUT}/stage"
@@ -100,7 +127,7 @@ Depends: ${depends}
 Section: libs
 Priority: optional
 Description: Mesa for the Tegra X1 (nouveau, tegra, NVK) for nx-debian
- Mesa from ${NXD_MESA_GIT} (${NXD_MESA_REF}, ${commit}), installed in
+ Mesa ${NXD_MESA_TAG} with the patches of L4S (${NXD_MESA_PATCHES_COMMIT:0:12}), installed in
  ${NXD_MESA_PREFIX} and found before Debian's Mesa. Removing it gives
  Debian's Mesa back.
 CONTROL

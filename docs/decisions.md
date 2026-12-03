@@ -62,13 +62,13 @@ Why:
 
 Facts to keep in mind:
 
-- The kernel is not ours: nx-debian pins mojyack's Tegra210 tree (linux-next
-  with the Switch's drivers and the GM20B fixes NVK needs) and its Mesa branch,
-  and keeps only a small patch set on top. Keeping a kernel tree is more time
-  than this project has.
-- That tree supports Erista (V1) only. Tegra210B01 (Mariko: V2, Lite, OLED) is
-  in review upstream and in Linux-NX; its layer is ported as patches. The
-  maintainer's console is a Lite, so the variant targets the Lite first.
+- The kernel and Mesa are not ours: nx-debian pins those of L4S (Linux-NX
+  and its Mesa patch set), which support every model, the Lite included, and
+  builds them as Debian packages. Keeping a kernel tree is more time than this
+  project has.
+- The maintainer's console is a Lite (Mariko), so the variant targets the
+  Lite first. Mainline itself does not support Tegra210B01 yet (the patches
+  are in review); Linux-NX carries them.
 
 Make it the default when the mainline variant boots on the Lite and covers the
 hardware table of mainline.md; drop it if the kernel tree it depends on

@@ -36,7 +36,7 @@ Hekate. Two images are built: an XFCE desktop and a Retrobox console image.
 | Branch | What it is |
 | :--- | :--- |
 | `main` | The L4T images (4.9 kernel, NVIDIA driver). What the releases are built from. |
-| `mainline` | Experimental: an extra `mainline` variant with a mainline kernel (mojyack's Tegra210 tree) and Mesa (nouveau, NVK), aimed at the Switch Lite. The kernel and Mesa packages build; it does not boot yet. See [docs/mainline.md](docs/mainline.md). |
+| `mainline` | Experimental: an extra `mainline` variant with a mainline kernel and Mesa (nouveau, NVK) from L4S (Linux-NX), aimed at the Switch Lite. The kernel and Mesa packages build; it does not boot yet. See [docs/mainline.md](docs/mainline.md). |
 
 ---
 

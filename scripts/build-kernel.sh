@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the kernel of the mainline variant as Debian packages: the tree and
 # commit of config/kernel/source.conf, the patches of config/kernel/patches,
-# arm64's defconfig with config/kernel/switch.config merged over it. Every
+# the tree's defconfig with config/kernel/switch.config merged over it. Every
 # option of the fragment is checked after the merge: one Kconfig dropped
 # (a missing dependency) stops the build instead of giving a kernel without
 # it. Cross-compiles when the host is not arm64. No root needed.
@@ -34,8 +34,9 @@ Usage: nxd kernel [options]
   -h, --help       this text
 
 Tree: ${NXD_KERNEL_GIT} at ${NXD_KERNEL_COMMIT}
-Writes linux-image-*.deb, linux-headers-*.deb, the device trees
-(${NXD_KERNEL_DTBS}) and the .config to the output directory.
+Writes linux-image-*.deb, linux-headers-*.deb, the boot files of the
+Switchroot boot stack (uImage, nx-plat.dtimg) and the .config to the output
+directory.
 USAGE
 }
 
@@ -116,8 +117,8 @@ kmake() {
 fetch_tree
 mkdir -p "${BUILD}"
 
-log "configuring: defconfig + $(basename "${NXD_KERNEL_FRAGMENT}")"
-kmake -s defconfig
+log "configuring: ${NXD_KERNEL_DEFCONFIG} + $(basename "${NXD_KERNEL_FRAGMENT}")"
+kmake -s "${NXD_KERNEL_DEFCONFIG}"
 "${SOURCE}/scripts/kconfig/merge_config.sh" -m -O "${BUILD}" \
     "${BUILD}/.config" "${NXD_KERNEL_FRAGMENT}" > /dev/null
 kmake -s olddefconfig
@@ -126,17 +127,30 @@ cp "${BUILD}/.config" "${OUTPUT}/config"
 [[ "${CONFIG_ONLY}" -eq 0 ]] || { log "config written to ${OUTPUT}/config"; exit 0; }
 
 need_cmd dpkg-buildpackage "install dpkg-dev"
+need_cmd dh_listpackages "install debhelper"
+need_cmd mkimage "install u-boot-tools"
+need_cmd python3 "install python3"
+
+# The device trees of nx-plat.dtimg, and the arguments of mkdtimg.py.
+dtbs=()
+dtimg_args=()
+for entry in ${NXD_KERNEL_DTIMG}; do
+    dtbs+=("${entry%%:*}")
+    dtimg_args+=("${BUILD}/arch/arm64/boot/dts/${entry}")
+done
+
 log "building with ${JOBS} jobs"
-# -d: the kernel's own debian/rules needs nothing dpkg can check for.
+# -d: the build dependencies are checked by need_cmd, not by dpkg.
 kmake -j"${JOBS}" DPKG_FLAGS=-d bindeb-pkg
-# shellcheck disable=SC2086 # a list of device trees
-kmake -j"${JOBS}" ${NXD_KERNEL_DTBS}
+kmake -j"${JOBS}" "${dtbs[@]}"
 
 # bindeb-pkg writes the packages next to the build directory.
 find "${OUTPUT}" -maxdepth 1 -name 'linux-*.deb' -newer "${OUTPUT}/config" -print
-for dtb in ${NXD_KERNEL_DTBS}; do
-    cp "${BUILD}/arch/arm64/boot/dts/${dtb}" "${OUTPUT}/"
-done
 release="$(kmake -s kernelrelease)"
 printf '%s\n' "${release}" > "${OUTPUT}/kernelrelease"
-log "kernel ${release}: packages and device trees in ${OUTPUT}"
+
+mkimage -A arm64 -O linux -T kernel -C none \
+    -a "${NXD_KERNEL_LOADADDR}" -e "${NXD_KERNEL_LOADADDR}" -n "nxd-${release}" \
+    -d "${BUILD}/arch/arm64/boot/Image" "${OUTPUT}/uImage" > /dev/null
+python3 "${SCRIPT_DIR}/mkdtimg.py" "${OUTPUT}/nx-plat.dtimg" "${dtimg_args[@]}"
+log "kernel ${release}: packages, uImage and nx-plat.dtimg in ${OUTPUT}"

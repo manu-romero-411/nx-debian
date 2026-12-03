@@ -30,7 +30,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev dwarves \
-            dpkg-dev rsync cpio kmod python3
+            dpkg-dev debhelper rsync cpio kmod python3 u-boot-tools curl
+      - name: nx-plat.dtimg is what AOSP's mkdtboimg.py writes
+        run: |
+          mkdir -p "${{ runner.temp }}/libufdt"
+          curl -fsSL https://android.googlesource.com/platform/system/libufdt/+archive/refs/heads/main/utils.tar.gz |
+            tar -xz -C "${{ runner.temp }}/libufdt"
+          MKDTBOIMG="${{ runner.temp }}/libufdt/src/mkdtboimg.py" tests/dtimg.sh
       - name: Build
         run: ./nxd kernel --output "${{ runner.temp }}/kernel"
       - name: Keep the packages
@@ -39,7 +45,8 @@ jobs:
           name: kernel-${{ github.sha }}
           path: |
             ${{ runner.temp }}/kernel/*.deb
-            ${{ runner.temp }}/kernel/*.dtb
+            ${{ runner.temp }}/kernel/uImage
+            ${{ runner.temp }}/kernel/nx-plat.dtimg
             ${{ runner.temp }}/kernel/config
             ${{ runner.temp }}/kernel/kernelrelease
           if-no-files-found: error

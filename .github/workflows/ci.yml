@@ -34,6 +34,8 @@ jobs:
         run: tests/releases.sh
       - name: Versions
         run: tests/version.sh
+      - name: DT table images
+        run: tests/dtimg.sh
 
   integration:
     name: Rootfs and image tests

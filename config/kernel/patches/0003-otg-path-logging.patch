@@ -1,0 +1,83 @@
+From 2db422920e54d61be7ca96554c13029ba2b5acf2 Mon Sep 17 00:00:00 2001
+From: nx-debian <nx-debian@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 21:04:51 +0000
+Subject: [PATCH 3/3] usb: typec: bm92txx, power: bq24190: log the OTG path
+
+Log the PD chip registers on an OTG plug and a pull, and the BQ24193
+input, configuration, status and fault registers when its boost is
+turned on or off and on every status change while it is on.
+---
+ drivers/power/supply/bq24190_charger.c | 18 ++++++++++++++++++
+ drivers/usb/typec/bm92txx.c            |  6 ++++++
+ 2 files changed, 24 insertions(+)
+
+diff --git a/drivers/power/supply/bq24190_charger.c b/drivers/power/supply/bq24190_charger.c
+index f66b24f68..cc1e9bc2f 100644
+--- a/drivers/power/supply/bq24190_charger.c
++++ b/drivers/power/supply/bq24190_charger.c
+@@ -542,6 +542,19 @@ static ssize_t bq24190_sysfs_store(struct device *dev,
+ }
+ #endif
+ 
++/* Log the registers that decide whether the OTG boost runs. */
++static void bq24190_log_otg(struct bq24190_dev_info *bdi, const char *what)
++{
++	u8 isc = 0, poc = 0, ss = 0, f = 0;
++
++	bq24190_read(bdi, BQ24190_REG_ISC, &isc);
++	bq24190_read(bdi, BQ24190_REG_POC, &poc);
++	bq24190_read(bdi, BQ24190_REG_SS, &ss);
++	bq24190_read(bdi, BQ24190_REG_F, &f);
++	dev_info(bdi->dev, "OTG %s: ISC=0x%02x POC=0x%02x SS=0x%02x F=0x%02x\n",
++		 what, isc, poc, ss, f);
++}
++
+ static int bq24190_set_otg_vbus(struct bq24190_dev_info *bdi, bool enable)
+ {
+ 	union power_supply_propval val = { .intval = bdi->charge_type };
+@@ -561,6 +574,7 @@ static int bq24190_set_otg_vbus(struct bq24190_dev_info *bdi, bool enable)
+ 					 BQ24190_REG_POC_CHG_CONFIG_OTG);
+ 	else
+ 		ret = bq24190_charger_set_charge_type(bdi, &val);
++	bq24190_log_otg(bdi, enable ? "on" : "off");
+ 
+ 	pm_runtime_put_autosuspend(bdi->dev);
+ 
+@@ -1996,6 +2010,10 @@ static void bq24190_check_status(struct bq24190_dev_info *bdi)
+ 		bdi->ss_reg = ss_reg;
+ 	}
+ 
++	if ((alert_charger || alert_battery) && bdi->otg_vbus_enabled)
++		dev_info(bdi->dev, "OTG status: SS=0x%02x F=0x%02x\n",
++			 ss_reg, f_reg);
++
+ 	if (alert_charger || alert_battery) {
+ 		power_supply_changed(bdi->charger);
+ 		bq24190_configure_usb_otg(bdi, ss_reg);
+diff --git a/drivers/usb/typec/bm92txx.c b/drivers/usb/typec/bm92txx.c
+index 84d77aa81..7fd421a73 100644
+--- a/drivers/usb/typec/bm92txx.c
++++ b/drivers/usb/typec/bm92txx.c
+@@ -1354,6 +1354,9 @@ static void bm92t_event_handler(struct work_struct *work)
+ 			bm92t_connect(info, status1_data);
+ 			goto ret;
+ 		} else if (!bm92t_is_plugged(status1_data)) { /* Pull event */
++			dev_info(dev,
++				 "Pull: Alert= 0x%04X Status1= 0x%04X Status2= 0x%04X\n",
++				 alert_data, status1_data, status2_data);
+ src_fault:
+ 			/* Cancel any pending charging enable work */
+ 			cancel_delayed_work(&info->power_work);
+@@ -1375,6 +1378,9 @@ static void bm92t_event_handler(struct work_struct *work)
+ 		} else if (status1_data & STATUS1_SRC_MODE && /* OTG plug event */
+ 			   status2_data & STATUS2_OTG_INSERT) {
+ 			/* Enable VBUS for sourcing power to OTG device */
++			dev_info(dev,
++				 "OTG plug: Alert= 0x%04X Status1= 0x%04X Status2= 0x%04X\n",
++				 alert_data, status1_data, status2_data);
+ 			bm92t_set_vbus_enable(info, true);
+ 
+ 			bm92t_connect(info, status1_data);
+-- 
+2.43.0
+

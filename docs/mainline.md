@@ -69,6 +69,12 @@ own go in `config/kernel/patches/`:
   every two seconds and nothing behind the adapter enumerated. It keeps VBUS
   and the host role while an OTG device is reported, and logs each VBUS
   change and disconnect with its caller.
+- `0002-vali-bm92t-irq-bq24193-otg-pin.patch`: on the Lite, a pull-up for the
+  PD chip's interrupt line (PK4), and the BQ24193 select lines held high
+  instead of low. They are taken to be its OTG and PSEL pins: the boost that
+  sources VBUS in host mode only runs with OTG high.
+- `0003-otg-path-logging.patch`: logs the PD chip and BQ24193 registers along
+  the OTG path. To drop once USB works.
 
 Besides the `.deb` packages, `nxd kernel` writes the two boot files of the
 Switchroot boot stack: `uImage` (mkimage, load address 0x80200000) and

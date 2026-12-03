@@ -1,0 +1,61 @@
+From 78cec69a356f41315f03a45937cfdf90abe5b3cf Mon Sep 17 00:00:00 2001
+From: Manu <manu@localhost>
+Date: Thu, 3 Dec 2026 23:01:48 +0000
+Subject: [PATCH] arm64: dts: tegra210b01-vali: drive the 5V3 enable pin (PX3)
+
+The bootloader leaves PX3 (Vdd5V3En, "OTG VBUS Power") tristated, so
+enabling v_vdd5v3 does nothing and the PD controller never sees VBUS
+reach vSafe5V for an OTG device. Configure it as an output, as Aula does.
+---
+ .../boot/dts/nvidia/tegra210b01-vali.dts      | 20 ++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+index fc3290da9..ff111c11f 100644
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+@@ -51,9 +51,14 @@ sio {
+ 	i2c@7000c000 {
+ 		bm92t: bm92t@18 {
+ 			status = "okay";
+-			/* Its interrupt line is open drain, active low. */
++			/*
++			 * Its interrupt line is open drain, active low. The
++			 * 5V3 rail it sources OTG VBUS from (vbus-source) is
++			 * enabled by PX3, which the bootloader leaves
++			 * tristated: without it VBUS never reaches vSafe5V.
++			 */
+ 			pinctrl-names = "default";
+-			pinctrl-0 = <&vali_bm92_irq_default>;
++			pinctrl-0 = <&vali_bm92_default>;
+ 			/delete-property/ rohm,dp-signal-toggle-on-resume;
+ 			rohm,dp-disable;
+ 			rohm,pd-5v-current-limit-ma = <2000>;
+@@ -199,7 +204,7 @@ TEGRA_GPIO(K, 7) GPIO_ACTIVE_HIGH /* NFC Reset */
+ 	};
+ 
+ 	pinmux@700008d4 {
+-		vali_bm92_irq_default: vali-bm92-irq-default {
++		vali_bm92_default: vali-bm92-default {
+ 			pk4 {
+ 				nvidia,pins = "pk4";
+ 				nvidia,function = "rsvd1";
+@@ -207,6 +212,15 @@ pk4 {
+ 				nvidia,tristate = <TEGRA_PIN_ENABLE>;
+ 				nvidia,enable-input = <TEGRA_PIN_ENABLE>;
+ 			};
++
++			/* Vdd5V3En, "OTG VBUS Power": an output, as on Aula. */
++			als_prox_int_px3 {
++				nvidia,pins = "als_prox_int_px3";
++				nvidia,function = "rsvd0";
++				nvidia,pull = <TEGRA_PIN_PULL_DOWN>;
++				nvidia,tristate = <TEGRA_PIN_DISABLE>;
++				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
++			};
+ 		};
+ 	};
+ };
+-- 
+2.43.0
+

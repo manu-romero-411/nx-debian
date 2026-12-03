@@ -73,75 +73,10 @@ own go in `config/kernel/patches/`:
   chip's interrupt line (PK4), as x1SteamOS has.
 - `0003-otg-path-logging.patch`: logs the PD chip and BQ24193 registers along
   the OTG path. To drop once USB works.
-- `0004-vali-otg-vbus-from-5v3.patch`: Horizon powers OTG VBUS on the Lite
-  from the 5V3 rail (GPIO X3, `Vdd5V3En`, "OTG VBUS Power" on Switchbrew),
-  the PD driver's `vbus-source` supply, not from the BQ24193 boost. The Lite's
-  PD node loses its `vbus-supply` (the boost), which the driver now treats
-  as optional.
-
-Besides the `.deb` packages, `nxd kernel` writes the two boot files of the
-Switchroot boot stack: `uImage` (mkimage, load address 0x80200000) and
-`nx-plat.dtimg`, an Android DT table image (`scripts/mkdtimg.py`, checked in
-the CI against AOSP's `mkdtboimg.py`) with one device tree per model and the
-ids `boot.scr` looks for: ODIN (the V1, and the Mariko V2 with revision 0xb01),
-VALI (the Lite), FRIG (the OLED). The recipe is L4S's (`l4s-pipeline`,
-`scripts/kernel/nouveau.sh`).
-
-**Mesa**: Mesa 26.2.6 with the 47 patches of L4S's Mesa package
-([fedora-copr/mesa](https://gitlab.com/l4t-community/gnu-linux/fedora-copr/mesa):
-NAK and NVK on SM50/SM53, nouveau fences, the tegra wrapper, zink), both pinned
-in `config/mesa/source.conf`, built in Debian trixie as `nxd-mesa`. It installs
-in `/opt/nxd-mesa`, next to Debian's Mesa: ld.so finds it first
-(`/etc/ld.so.conf.d/00-nxd-mesa.conf`) and NVK is registered as
-`/usr/share/vulkan/icd.d/nxd_nouveau_icd.json`. Removing the package gives
-Debian's Mesa back.
-
-**Boot**: the same Switchroot boot stack as the L4T images. Hekate loads
-`bl31.bin` and `bl33.bin` (u-boot), which runs `boot.scr` from
-`/switchroot/<name>/`; the script loads `uImage`, `nx-plat.dtimg` and
-`initramfs`. The Hekate entry has `mainline=1`. L4S publishes this stack for
-mainline as `switchroot-fedoranouveau-boot.zip` (`l4s-pipeline`, job
-`bootstack_full_fedoranouveau`); its `bl31.bin`, `bl33.bin` and `boot.txt` are
-kept in `config/boot/mainline/` (its README says where each comes from). The
-initramfs is [l4t-initramfs](https://gitlab.com/l4t-community/kernel/l4t-initramfs),
-the same for both kernels: `nxd image` downloads it and checks it against
-`NXD_MAINLINE_INITRAMFS_SHA256`. `uImage` and `nx-plat.dtimg` are made by
-`nxd image` from the kernel package installed in the rootfs
-(`/boot/vmlinuz-*`, `/usr/lib/linux-image-*/nvidia/*.dtb`), the same way
-`nxd kernel` makes them.
-
-**Firmware** not in linux-firmware: L4S's kernel package installs files in
-`nvidia/tegra210/` and `nvidia/tegra210b01/` (NVDEC, VIC, the GPU of Mariko),
-taken from NVIDIA's L4T R32.7.6, and there is the Bluetooth `BCM4356A3.hcd`.
-Which ones the variant needs, and which package of ours carries them, is to
-check against `tegra-linux-mainline` (L4S's Fedora kernel package).
-
-The ones found so far are listed in `config/firmware/mainline.list`: `nxd
-rootfs` downloads each package at its pinned hash and copies the file in. The
-Mariko's XUSB firmware (`nvidia/tegra210b01/xusb.bin`, without which there is
-no USB) is `tegra21x_xusb_firmware` of `nvidia-l4t-xusb-firmware` 32.7.6, the
-only XUSB firmware of R32.7.6. The XHCI driver is a module
-(`config/kernel/switch.config`): built in, it probes from the initramfs,
-before the rootfs with the firmware is mounted.
-
-Other trees looked at: [mojyack's](https://github.com/mojyack/linux) (Erista
-only; the best measured stack on a V1,
-[benchmark](https://github.com/mojyack/gentoo-note/blob/main/misc/nx/docs/benchmark-20261026.md))
-and [x1SteamOS](https://github.com/Garyu-tt/x1SteamOS) (Linux-NX 6.18 on a
-Lite, without Wi-Fi or 3D, before the 7.4 work).
-
-## Phases
-
-### 0. The rootfs (done)
-
-`nxd rootfs --variant mainline` builds Debian with the XFCE desktop, without
-L4T.
-
-### 1. Kernel and Mesa packages (done)
-
-`nxd kernel` and `nxd mesa`, with their CI. The kernel builds from Linux-NX
-with the Lite's device tree; L4S's patches apply on Mesa 26.2.6, and the Mesa
-build itself is checked by the CI only.
+- `0004-vali-5v3-enable-pin.patch`: on the Lite, PX3 (`Vdd5V3En`, "OTG
+  VBUS Power" on Switchbrew) as an output, as Aula has. The bootloader
+  leaves it tristated, so the 5V3 rail the PD chip sources OTG VBUS from
+  (its `vbus-source` supply) never came up.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -153,8 +88,9 @@ USB did not work: the XUSB firmware above was missing, and then the PD
 driver kept dropping the host role (the patch above). With both fixed, OTG
 host still fails: the BQ24193 boost sources VBUS (REG08 in OTG mode, no
 fault), but within a second the PD chip reports every register cleared and
-a pull, then detects the device again, in a loop. The boost should not be
-on at all on the Lite: see `0004` above.
+a pull, then detects the device again, in a loop. The PD chip never
+reported VBUS at vSafe5V: the 5V3 enable pin was tristated (`0004` above).
+Keeping the XHCI out of runtime PM made no difference.
 
 
 - The variant installs the kernel package and `nxd-mesa` (`--debs`); Debian's

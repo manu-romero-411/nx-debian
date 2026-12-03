@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# jack: tells the Switch's sound card whether headphones are plugged into the
+# jack.
+#
+#   jack [--once]
+#
+# The rt5640 codec detects the jack only at boot ("Headset plugged-in" in the
+# kernel log): after that its interrupt (GPIO 220) never fires again, so the
+# card's "Headphone Jack" stays as it was found at boot, PulseAudio never sees
+# the headphones come or go, and nxd-headphones never switches the profile.
+# The codec's own status still follows the jack: bit 4 (0x10) of its register
+# 0xbf (RT5640_INT_IRQ_ST, the bit mainline's rt5640 driver reads for its
+# jack) is 1 while nothing is plugged in (0x0190 without headphones, 0x0100
+# with them, on a Switch Lite).
+#
+# This reads that register through the codec's regmap in debugfs every
+# NXD_JACK_INTERVAL seconds (0.5) and, when it reads the same twice in a row
+# and differs from what was set last, sets the machine driver's
+# "x Jack-state" control to HP or None. That control drives the card's
+# "Headphone Jack", which is what PulseAudio watches.
+#
+# Run by nxd-jack.service, as root (debugfs). --once reads the register once
+# and sets the control (for the tests). NXD_JACK_DEBUGFS
+# (/sys/kernel/debug/regmap) and NXD_JACK_ASOUND (/proc/asound) are for the
+# tests too.
+set -uo pipefail
+
+DEBUGFS="${NXD_JACK_DEBUGFS:-/sys/kernel/debug/regmap}"
+ASOUND="${NXD_JACK_ASOUND:-/proc/asound}"
+INTERVAL="${NXD_JACK_INTERVAL:-0.5}"
+CONTROL="x Jack-state"
+
+log() { printf 'nxd-jack: %s\n' "$*" >&2; }
+
+# The codec's register dump: the regmap in debugfs whose name is rt5640.
+REGISTERS=""
+find_codec() {
+    local dir
+    for dir in "${DEBUGFS}"/*; do
+        [[ -r "${dir}/name" && -r "${dir}/registers" ]] || continue
+        if [[ "$(cat "${dir}/name" 2> /dev/null)" == rt5640 ]]; then
+            REGISTERS="${dir}/registers"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The card with the "x Jack-state" control (the machine driver's).
+CARD=""
+find_card() {
+    local dir index
+    for dir in "${ASOUND}"/card[0-9]*; do
+        [[ -d "${dir}" ]] || continue
+        index="${dir##*card}"
+        if amixer -q -c "${index}" cget name="${CONTROL}" > /dev/null 2>&1; then
+            CARD="${index}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# read_jack: "HP" with headphones in the jack, "None" without, nothing when
+# the register cannot be read (the codec suspended, a resume under way).
+read_jack() {
+    local value
+    value="$(awk '$1 == "0bf:" { print $2; exit }' "${REGISTERS}" 2> /dev/null)"
+    [[ "${value}" =~ ^[0-9a-fA-F]+$ ]] || return 1
+    if (( (16#${value}) & 0x10 )); then
+        echo None
+    else
+        echo HP
+    fi
+}
+
+set_jack() {
+    if amixer -q -c "${CARD}" cset name="${CONTROL}" "$1" > /dev/null 2>&1; then
+        log "headphones: $([[ "$1" == HP ]] && echo plugged in || echo taken out)"
+        return 0
+    fi
+    log "cannot set ${CONTROL} to $1 on card ${CARD}"
+    return 1
+}
+
+# The codec and the card may come up after this starts: wait for them, but
+# not forever (another machine, a kernel without the codec).
+found=""
+for _ in $(seq 1 30); do
+    if find_codec && find_card; then
+        found=1
+        break
+    fi
+    [[ "${1:-}" == --once ]] && break
+    sleep 1
+done
+if [[ -z "${found}" ]]; then
+    log "no rt5640 codec in ${DEBUGFS} or no card with \"${CONTROL}\": nothing to do"
+    exit 0
+fi
+
+if [[ "${1:-}" == --once ]]; then
+    state="$(read_jack)" || exit 0
+    set_jack "${state}"
+    exit $?
+fi
+
+last=""
+previous=""
+while :; do
+    state="$(read_jack)" || state=""
+    # the same twice in a row: a stable reading, not a plug half way in
+    if [[ -n "${state}" && "${state}" == "${previous}" && "${state}" != "${last}" ]]; then
+        set_jack "${state}" && last="${state}"
+    fi
+    previous="${state}"
+    sleep "${INTERVAL}"
+done

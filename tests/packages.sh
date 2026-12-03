@@ -466,7 +466,7 @@ check "two fingers follow at once" grep -qx 'two-fingers ok' "${tmp}/slop.log"
 check "0 turns it off" grep -qx 'off ok' "${tmp}/slop.log"
 check "each tap is held at its own place" grep -qx 'next-tap ok' "${tmp}/slop.log"
 check "it runs at boot" grep -qx 'WantedBy=multi-user.target' "${CPKG}/root/usr/lib/systemd/system/nxd-touch-slop.service"
-check "...enabled by nxd-common" grep -q 'nxd-touch-slop.service; do' "${CPKG}/DEBIAN/postinst"
+check "...enabled by nxd-common" grep -q 'nxd-touch-slop.service nxd-jack.service; do' "${CPKG}/DEBIAN/postinst"
 check "...with the tolerance in /etc/default" grep -qx 'NXD_TOUCH_SLOP=32' "${CPKG}/root/etc/default/nxd-touch-slop"
 check "...a conffile" bash -c "dpkg-deb --ctrl-tarfile '${COMMON}' | tar -xO ./conffiles | grep -qx /etc/default/nxd-touch-slop"
 check "nxd-common needs python3-evdev" grep -qw 'python3-evdev' <<< "$(dpkg-deb -f "${COMMON}" Depends)"
@@ -617,6 +617,9 @@ cat > "${tmp}/hp/bin/pactl" << 'PACTL'
 case "$1" in
     list) sed -e "s/@ACTIVE@/$(cat "${HPDIR}/active")/" -e "s/@HP@/$(cat "${HPDIR}/jack")/" "${HPDIR}/cards" ;;
     set-card-profile) echo "$2|$3" > "${HPDIR}/set" ;;
+    info) exit 0 ;;
+    # no event at all: the stream stays open a moment, then ends
+    subscribe) sleep 2 ;;
 esac
 PACTL
 chmod +x "${tmp}/hp/bin/pactl"
@@ -671,7 +674,57 @@ HPDIR="${tmp}/hp" PATH="${tmp}/hp/bin:${PATH}" \
 check "...and is applied once the cooldown is elapsed" \
     test "$(cat "${tmp}/hp/set" 2> /dev/null)" = "alsa_card.platform-sound|HiFi (DummyMic, Speaker)"
 rm -f "${tmp}/hp/set"
-check "nxd-common needs pactl" grep -qw 'pulseaudio-utils' <<< "$(dpkg-deb -f "${COMMON}" Depends)"
+# a deferred switch with no card event after it: it used to wait for one that
+# never came (the headphones plugged in, the sound still on the speaker)
+echo "available" > "${tmp}/hp/jack"
+echo "HiFi (DummyMic, Speaker)" > "${tmp}/hp/active"
+printf '1\n%s\n1\n' "$(date +%s)" > "${tmp}/hp/state"
+HPDIR="${tmp}/hp" PATH="${tmp}/hp/bin:${PATH}" \
+    NXD_HEADPHONES_STATE="${tmp}/hp/state" NXD_HEADPHONES_DEBOUNCE=0 NXD_HEADPHONES_COOLDOWN=1 \
+    timeout 10 "${HPS}" 2> /dev/null
+check "a deferred switch is applied after the cooldown even with no event" \
+    test "$(cat "${tmp}/hp/set" 2> /dev/null)" = "alsa_card.platform-sound|HiFi (DummyMic, Headphones)"
+rm -f "${tmp}/hp/set" "${tmp}/hp/state"
+# shellcheck disable=SC2016 # expanded by that bash
+check "nxd-common needs pactl and amixer" bash -c 'grep -qw pulseaudio-utils <<< "$1" && grep -qw alsa-utils <<< "$1"' _ "$(dpkg-deb -f "${COMMON}" Depends)"
+
+## the jack: the rt5640 codec stops detecting it after boot, so the card's
+## "Headphone Jack" is driven from the codec's status register instead
+
+JACK="${CPKG}/root/usr/lib/nxd/jack"
+mkdir -p "${tmp}/jack/bin" "${tmp}/jack/regmap/0-001c" "${tmp}/jack/regmap/1-0040" "${tmp}/jack/asound/card0" "${tmp}/jack/asound/card1"
+echo rt5640 > "${tmp}/jack/regmap/0-001c/name"
+echo max77620 > "${tmp}/jack/regmap/1-0040/name"
+printf '0be: 0000\n' > "${tmp}/jack/regmap/1-0040/registers"
+# only card 1 has the control; cset is recorded
+cat > "${tmp}/jack/bin/amixer" << 'AMIXER'
+#!/bin/sh
+card="$3"
+shift 3
+case "$1" in
+    cget) [ "${card}" = 1 ] ;;
+    cset) echo "${card}|$2|$3" > "${JACKDIR}/set" ;;
+esac
+AMIXER
+chmod +x "${tmp}/jack/bin/amixer"
+# jack REGISTER: what the script sets with the codec's 0xbf at REGISTER
+jack_set() {
+    printf '0be: 0000\n0bf: %s\n0c0: 0000\n' "$1" > "${tmp}/jack/regmap/0-001c/registers"
+    rm -f "${tmp}/jack/set"
+    JACKDIR="${tmp}/jack" PATH="${tmp}/jack/bin:${PATH}" NXD_JACK_DEBUGFS="${tmp}/jack/regmap" \
+        NXD_JACK_ASOUND="${tmp}/jack/asound" "${JACK}" --once 2> /dev/null
+    cat "${tmp}/jack/set" 2> /dev/null || echo none
+}
+check "headphones in the jack (0xbf 0x0100): Jack-state HP, on the card that has it" \
+    test "$(jack_set 0100)" = "1|name=x Jack-state|HP"
+check "nothing in the jack (0xbf 0x0190): Jack-state None" test "$(jack_set 0190)" = "1|name=x Jack-state|None"
+check "an unreadable register sets nothing" test "$(jack_set '????')" = none
+rm -f "${tmp}/jack/regmap/0-001c/name"
+check "no rt5640 codec: nothing, and no failure" test "$(jack_set 0100)" = none
+check "the jack runs at boot" grep -qx 'WantedBy=multi-user.target' "${CPKG}/root/usr/lib/systemd/system/nxd-jack.service"
+check "...enabled by nxd-common" grep -q 'nxd-touch-slop.service nxd-jack.service; do' "${CPKG}/DEBIAN/postinst"
+check "...and forgotten on remove" grep -q 'nxd-touch-slop.service nxd-jack.service; do' "${CPKG}/DEBIAN/postrm"
+check "nxd-common's jack is executable" grep -q '^-rwxr-xr-x .*\./usr/lib/nxd/jack$' <<< "$(dpkg-deb -c "${COMMON}")"
 
 # the version from git, in a repository of its own
 repo="${tmp}/repo"

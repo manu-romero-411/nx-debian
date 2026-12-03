@@ -21,7 +21,11 @@
 # tmpfs (${XDG_RUNTIME_DIR:-/tmp}/nxd-headphones.state): an unseen jack change
 # is confirmed stable first, two profile changes are never closer than
 # NXD_HEADPHONES_COOLDOWN seconds apart, and a switch that would come too
-# early is deferred to the next event.
+# early is deferred: it is applied at the next card event or, when none comes,
+# once the cooldown is over.
+#
+# The card only learns of the jack through nxd-jack.service: the codec's own
+# detection stops after boot.
 #
 # The state file is in tmpfs, not on the SD card; the log only says anything
 # when a profile actually changes.
@@ -195,6 +199,20 @@ apply
 # ignored cheaply by the same filter, so a busy session costs one line read
 # and nothing else. When PulseAudio goes, pactl ends and so does this (the
 # unit starts it again).
-LC_ALL=C pactl subscribe 2> /dev/null | while IFS= read -r event; do
+# A deferred switch must not wait for an event that may never come: while one
+# is pending, the read gives up after the cooldown and applies it.
+LC_ALL=C pactl subscribe 2> /dev/null | while :; do
+    read_state
+    if [[ -n "${STATE_PENDING}" ]]; then
+        IFS= read -r -t "${COOLDOWN}" event
+    else
+        IFS= read -r event
+    fi
+    status=$?
+    if (( status > 128 )); then
+        apply
+        continue
+    fi
+    (( status == 0 )) || break
     [[ "${event}" == *" on card "* ]] && apply
 done

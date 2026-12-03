@@ -69,10 +69,8 @@ own go in `config/kernel/patches/`:
   every two seconds and nothing behind the adapter enumerated. It keeps VBUS
   and the host role while an OTG device is reported, and logs each VBUS
   change and disconnect with its caller.
-- `0002-vali-bm92t-irq-bq24193-otg-pin.patch`: on the Lite, a pull-up for the
-  PD chip's interrupt line (PK4), and the BQ24193 select lines held high
-  instead of low. They are taken to be its OTG and PSEL pins: the boost that
-  sources VBUS in host mode only runs with OTG high.
+- `0002-vali-bm92t-irq-pullup.patch`: on the Lite, a pull-up for the PD
+  chip's interrupt line (PK4), as x1SteamOS has.
 - `0003-otg-path-logging.patch`: logs the PD chip and BQ24193 registers along
   the OTG path. To drop once USB works.
 
@@ -147,7 +145,10 @@ root, panel, touch screen and Xorg work. The panel is a portrait one mounted
 sideways; the console follows the device tree (`rotation = <270>`), Xorg's
 modesetting does not, so `config/overlay/mainline` rotates the `DSI-1` output.
 USB did not work: the XUSB firmware above was missing, and then the PD
-driver kept dropping the host role (the patch above).
+driver kept dropping the host role (the patch above). With both fixed, OTG
+host still fails: the BQ24193 boost sources VBUS (REG08 in OTG mode, no
+fault), but within a second the PD chip reports every register cleared and
+a pull, then detects the device again, in a loop. Open, asked upstream.
 
 
 - The variant installs the kernel package and `nxd-mesa` (`--debs`); Debian's

@@ -1,0 +1,46 @@
+From 43bfdf21438ace1783df1c9048b50cd114c458b6 Mon Sep 17 00:00:00 2001
+From: nx-debian <nx-debian@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 22:02:26 +0000
+Subject: [PATCH 2/3] arm64: dts: tegra210b01-vali: pull-up for the bm92t
+ interrupt
+
+The Lite set no pinmux for the PD chip interrupt (PK4), an open drain
+active low line: give it a pull-up, as x1SteamOS does.
+---
+ arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+index ae68aa874..fc3290da9 100644
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+@@ -51,6 +51,9 @@ sio {
+ 	i2c@7000c000 {
+ 		bm92t: bm92t@18 {
+ 			status = "okay";
++			/* Its interrupt line is open drain, active low. */
++			pinctrl-names = "default";
++			pinctrl-0 = <&vali_bm92_irq_default>;
+ 			/delete-property/ rohm,dp-signal-toggle-on-resume;
+ 			rohm,dp-disable;
+ 			rohm,pd-5v-current-limit-ma = <2000>;
+@@ -194,4 +197,16 @@ TEGRA_GPIO(K, 7) GPIO_ACTIVE_HIGH /* NFC Reset */
+ 			line-name = "boot-default-output-low";
+ 		};
+ 	};
++
++	pinmux@700008d4 {
++		vali_bm92_irq_default: vali-bm92-irq-default {
++			pk4 {
++				nvidia,pins = "pk4";
++				nvidia,function = "rsvd1";
++				nvidia,pull = <TEGRA_PIN_PULL_UP>;
++				nvidia,tristate = <TEGRA_PIN_ENABLE>;
++				nvidia,enable-input = <TEGRA_PIN_ENABLE>;
++			};
++		};
++	};
+ };
+-- 
+2.43.0
+

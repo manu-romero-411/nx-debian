@@ -1,4 +1,4 @@
-From 2db422920e54d61be7ca96554c13029ba2b5acf2 Mon Sep 17 00:00:00 2001
+From 78b8d27ba9cb0dc3df35b43a9381040b7a7995c5 Mon Sep 17 00:00:00 2001
 From: nx-debian <nx-debian@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 21:04:51 +0000
 Subject: [PATCH 3/3] usb: typec: bm92txx, power: bq24190: log the OTG path

@@ -32,20 +32,7 @@ jobs:
             build-essential bc bison flex libssl-dev libelf-dev dwarves \
             dpkg-dev debhelper rsync cpio kmod python3 u-boot-tools curl
       - name: nx-plat.dtimg is what AOSP's mkdtboimg.py writes
-        # googlesource often answers runners with 503: then only our own
-        # field-by-field checks run, and the build goes on.
-        run: |
-          lib="${{ runner.temp }}/libufdt"
-          mkdir -p "${lib}"
-          if curl -fsSL --retry 3 --retry-all-errors --retry-delay 10 \
-              -o "${lib}/utils.tar.gz" \
-              https://android.googlesource.com/platform/system/libufdt/+archive/refs/heads/main/utils.tar.gz &&
-              tar -xzf "${lib}/utils.tar.gz" -C "${lib}"; then
-            MKDTBOIMG="${lib}/src/mkdtboimg.py" tests/dtimg.sh
-          else
-            echo "::warning::mkdtboimg.py not reachable, skipping the AOSP comparison"
-            tests/dtimg.sh
-          fi
+        run: tests/dtimg.sh
       - name: Build
         run: ./nxd kernel --output "${{ runner.temp }}/kernel"
       - name: Keep the packages

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Tests of scripts/mkdtimg.py: the header, the entries and the blobs of an
-# image made from fake device trees, read back field by field. With
-# MKDTBOIMG=path/to/mkdtboimg.py (AOSP), also checks that both tools write the
-# same bytes.
+# image made from fake device trees, read back field by field, then compared
+# with tests/data/aosp.dtimg, what AOSP's mkdtboimg.py writes for the same
+# input. To make that file again (libufdt, utils/src/mkdtboimg.py):
+#   mkdtboimg.py create tests/data/aosp.dtimg --page_size=1000 \
+#       a.dtb --id=0x4F44494E b.dtb --id=0x56414C49 --rev=0xb01
+# with a.dtb and b.dtb the fake blobs below.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -71,14 +74,10 @@ else
     check "refuses an entry without an id" "error" "error"
 fi
 
-if [[ -n "${MKDTBOIMG:-}" ]]; then
-    python3 "${MKDTBOIMG}" create "${work}/aosp.dtimg" --page_size=1000 \
-        "${work}/a.dtb" --id=0x4F44494E "${work}/b.dtb" --id=0x56414C49 --rev=0xb01
-    if cmp -s "${work}/aosp.dtimg" "${img}"; then
-        check "same bytes as AOSP's mkdtboimg.py" "same" "same"
-    else
-        check "same bytes as AOSP's mkdtboimg.py" "same" "different"
-    fi
+if cmp -s "${ROOT}/tests/data/aosp.dtimg" "${img}"; then
+    check "same bytes as AOSP's mkdtboimg.py" "same" "same"
+else
+    check "same bytes as AOSP's mkdtboimg.py" "same" "different"
 fi
 
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"

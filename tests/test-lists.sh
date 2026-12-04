@@ -84,6 +84,8 @@ check "mainline logs into labwc" test "$(variant_setting mainline NXD_AUTOLOGIN_
 check "the labwc session is executable" test -x "${LABWC_OVERLAY}/usr/local/bin/nxd-labwc"
 check "the labwc session renders on nouveau" grep -q '^export DRI_PRIME=platform-57000000_gpu$' "${LABWC_OVERLAY}/usr/local/bin/nxd-labwc"
 check "the labwc session scans out on tegra-drm" grep -q '^export WLR_DRM_DEVICES=/dev/dri/by-path/platform-50000000.host1x-card$' "${LABWC_OVERLAY}/usr/local/bin/nxd-labwc"
+check "nouveau devices get zink" grep -q '<option name="dri_driver" value="zink"/>' "${LABWC_OVERLAY}/opt/nxd-mesa/share/drirc.d/50-nxd-nouveau-zink.conf"
+check_not "the session leaves NOUVEAU_USE_ZINK alone" grep -q NOUVEAU_USE_ZINK "${LABWC_OVERLAY}/usr/local/bin/nxd-labwc"
 check "labwc turns the panel" grep -qx 'wlr-randr --output DSI-1 --transform 90' "${LABWC_OVERLAY}/etc/xdg/labwc/autostart"
 check "the labwc menu opens nmtui" grep -q 'command="foot nmtui"' "${LABWC_OVERLAY}/etc/xdg/labwc/menu.xml"
 check_not "mainline has no Xorg config" test -e "${LABWC_OVERLAY}/etc/X11"

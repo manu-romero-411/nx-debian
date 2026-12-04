@@ -4,17 +4,17 @@
 # Mesa sees two GPUs: tegra-drm drives the panel (host1x) and nouveau renders
 # (the GM20B). labwc scans out through tegra-drm, whose Mesa driver (the
 # "tegra" wrapper) renders with nouveau. Applications render on the GM20B
-# directly instead (DRI_PRIME), with zink on NVK (NOUVEAU_USE_ZINK): GL
-# through the tegra wrapper draws GTK 4 and Firefox wrong (missing widgets),
-# and the wrapper on zink crashes Firefox. Neither variable changes labwc
-# itself: wlroots opens the panel through GBM, which ignores DRI_PRIME, and
-# NOUVEAU_USE_ZINK only applies to nouveau devices.
+# directly instead (DRI_PRIME), with zink on NVK (the driconf file
+# /opt/nxd-mesa/share/drirc.d/50-nxd-nouveau-zink.conf): GL through the tegra
+# wrapper draws GTK 4 and Firefox wrong (missing widgets), and the wrapper on
+# zink crashes Firefox. Neither changes labwc itself: wlroots opens the panel
+# through GBM, which ignores DRI_PRIME, and the driconf file only applies to
+# nouveau devices.
 set -eu
 
 # Only the panel's device: the nouveau card has no outputs.
 export WLR_DRM_DEVICES=/dev/dri/by-path/platform-50000000.host1x-card
 export DRI_PRIME=platform-57000000_gpu
-export NOUVEAU_USE_ZINK=1
 # NVK does not take Tegra GPUs unless asked: it is not conformant on them.
 export NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1
 export MOZ_ENABLE_WAYLAND=1

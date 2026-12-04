@@ -186,6 +186,11 @@ that user straight into the session. `xfce` starts the XFCE session
 (`xfce4-session`), `openbox` a plain Openbox one. The hook warns when the
 session file is missing from `/usr/share/xsessions`.
 
+With greetd instead (`mainline`), `NXD_AUTOLOGIN_SESSION` is the command that
+starts the session: the hook writes `/etc/greetd/config.toml`, whose
+`initial_session` starts it as that user at boot, and whose `default_session`
+asks for a login (agreety) after a logout. `nxd-labwc` starts labwc.
+
 The first user is also put in `adm` and `systemd-journal`, to read the logs
 without sudo.
 

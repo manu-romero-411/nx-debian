@@ -24,8 +24,28 @@ for group in sudo adm systemd-journal audio video input render plugdev netdev bl
     fi
 done
 
-# Straight into the session of the variant, when there is a display manager.
-if [ -n "${session}" ] && [ -d /etc/lightdm ]; then
+# Straight into the session of the variant, when there is a display manager:
+# lightdm takes the name of an X session, greetd the command that starts one.
+if [ -n "${session}" ] && [ -d /etc/greetd ]; then
+    if ! command -v "${session}" > /dev/null 2>&1; then
+        echo "20-user: warning: no ${session} command for greetd" >&2
+    fi
+    cat > /etc/greetd/config.toml << EOF
+# Written by config/hooks/20-user.sh.
+[terminal]
+vt = 7
+
+# At boot, the user goes straight into the session.
+[initial_session]
+command = "${session}"
+user = "${name}"
+
+# After a logout, a login prompt on the same terminal.
+[default_session]
+command = "/usr/sbin/agreety --cmd ${session}"
+user = "_greetd"
+EOF
+elif [ -n "${session}" ] && [ -d /etc/lightdm ]; then
     if [ ! -e "/usr/share/xsessions/${session}.desktop" ]; then
         echo "20-user: warning: no /usr/share/xsessions/${session}.desktop" >&2
     fi

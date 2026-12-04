@@ -73,6 +73,21 @@ check "ssh is in every variant" has_line "${RETROBOX}" "openssh-server"
 check_not "xfce has no openbox" has_line "${XFCE}" "openbox"
 check "both variants have the L4T BSP" has_line "${RETROBOX}" "switch-bsp"
 
+MAINLINE="$("${NXD}" packages mainline)"
+LABWC_OVERLAY="${NXD_ROOT}/config/overlay/mainline"
+for pkg in labwc greetd foot wlr-randr network-manager; do
+    check "mainline has ${pkg}" has_line "${MAINLINE}" "${pkg}"
+done
+check_not "mainline has no XFCE" has_line "${MAINLINE}" "xfce4-session"
+check_not "mainline has no lightdm" has_line "${MAINLINE}" "lightdm"
+check "mainline logs into labwc" test "$(variant_setting mainline NXD_AUTOLOGIN_SESSION)" = "nxd-labwc"
+check "the labwc session is executable" test -x "${LABWC_OVERLAY}/usr/local/bin/nxd-labwc"
+check "the labwc session renders on nouveau" grep -q '^export DRI_PRIME=platform-57000000_gpu$' "${LABWC_OVERLAY}/usr/local/bin/nxd-labwc"
+check "the labwc session scans out on tegra-drm" grep -q '^export WLR_DRM_DEVICES=/dev/dri/by-path/platform-50000000.host1x-card$' "${LABWC_OVERLAY}/usr/local/bin/nxd-labwc"
+check "labwc turns the panel" grep -qx 'wlr-randr --output DSI-1 --transform 90' "${LABWC_OVERLAY}/etc/xdg/labwc/autostart"
+check "the labwc menu opens nmtui" grep -q 'command="foot nmtui"' "${LABWC_OVERLAY}/etc/xdg/labwc/menu.xml"
+check_not "mainline has no Xorg config" test -e "${LABWC_OVERLAY}/etc/X11"
+
 duplicates="$(sort <<< "${XFCE}" | uniq -d)"
 if [[ -z "${duplicates}" ]]; then
     ok "xfce has no duplicate packages"

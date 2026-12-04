@@ -1,0 +1,8 @@
+# A minimal Wayland session: labwc, logged in by greetd (see
+# config/hooks/20-user.sh), with a terminal. nmtui comes with network-manager
+# (base.list); open it from the root menu.
+greetd
+labwc
+foot
+fonts-dejavu-core
+wlr-randr

@@ -1,0 +1,8 @@
+# Run by labwc when the session starts (a user's ~/.config/labwc/autostart
+# replaces this one).
+
+# The panel is mounted sideways. The touch screen follows the output.
+wlr-randr --output DSI-1 --transform 90
+
+# A terminal, as the session has no panel or launcher.
+foot > /dev/null 2>&1 &

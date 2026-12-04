@@ -38,7 +38,7 @@ those of the L4T install stay on the card.
 | GPU, GL | NVIDIA 32.3.1, Xorg 1.20 pinned | Mesa (`nxd-mesa`): nouveau renders, tegra displays |
 | Vulkan | NVIDIA 32.3.1 | NVK (`nxd-mesa`) |
 | Video decoding | NVIDIA multimedia (`nvv4l2`) | to check |
-| X server | Xorg 1.20 from L4T | Debian's, modesetting |
+| Session | Xorg 1.20 from L4T, XFCE or Openbox | labwc on Wayland, greetd |
 | Repositories | Debian + L4T (+ bookworm compat) | Debian with non-free-firmware |
 | Clocks, fan | nvpmodel profiles | kernel (devfreq, thermal) |
 | cgroup | v1 (`SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE`) | v2 |
@@ -124,8 +124,28 @@ Done when: the panel, the SD card as root, a keyboard over USB.
 
 ### 3. GL, Vulkan and the session
 
-kmscube, glmark2-es2 and vkcube with `nxd-mesa`, then the XFCE session on
-Xorg's modesetting driver, then Retrobox.
+kmscube, glmark2-es2 and vkcube with `nxd-mesa`, then the labwc session on
+Wayland, then Retrobox.
+
+The variant ships a minimal session: greetd logs `switch` into labwc
+(`/usr/local/bin/nxd-labwc`), with foot as the terminal. Tapping the desktop
+opens the root menu: a terminal, nmtui for the network, logout, reboot and
+power off. The panel is turned with `wlr-randr --transform 90`
+(`/etc/xdg/labwc/autostart`); touch follows it.
+
+labwc displays through tegra-drm (`WLR_DRM_DEVICES`), while applications
+render on the GM20B directly (`DRI_PRIME=platform-57000000_gpu`) with zink on
+NVK (`NOUVEAU_USE_ZINK=1`). GL through Mesa's tegra wrapper draws GTK 4 and
+Firefox with missing widgets, on nouveau and on zink alike, and the wrapper
+on zink crashes Firefox (SIGBUS in `zink_set_sampler_views`). Vulkan clients
+are fine either way. With the session's environment, glmark2 and the WebGL
+aquarium run at 60 fps. `/etc/firefox-esr/nxd-gpu.js` turns on Firefox's
+GPU path, which it otherwise keeps off on Tegra (Firefox is not in the
+image).
+
+On battery, heavy GPU load can cut the power at once (at around 40%, the
+WebGL aquarium on zink): the console needs power limits on battery, still
+to do.
 
 ### 4. Hardware
 

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The root menu of labwc: tap or click the desktop. A user's
+     ~/.config/labwc/menu.xml replaces this one. -->
+<openbox_menu>
+  <menu id="root-menu" label="">
+    <item label="Terminal">
+      <action name="Execute" command="foot"/>
+    </item>
+    <item label="Network">
+      <action name="Execute" command="foot nmtui"/>
+    </item>
+    <separator/>
+    <item label="Reload labwc">
+      <action name="Reconfigure"/>
+    </item>
+    <item label="Log out">
+      <action name="Exit"/>
+    </item>
+    <item label="Reboot">
+      <action name="Execute" command="systemctl reboot"/>
+    </item>
+    <item label="Power off">
+      <action name="Execute" command="systemctl poweroff"/>
+    </item>
+  </menu>
+</openbox_menu>

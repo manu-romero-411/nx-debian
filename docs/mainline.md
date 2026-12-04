@@ -88,11 +88,6 @@ own go in `config/kernel/patches/`:
   screen interrupt (PX1), as L4T has. Without it the level-low interrupt
   fired about 800 times a second, and its real-time handler thread stalled
   input: the mouse stuttered and the built-in controls kept reconnecting.
-- `0006-vali-wifi-lpo-clock.patch`: on the Lite, the BCM4356's 32 kHz sleep
-  clock (LPO), the PMC blink output on PY5, as L4T muxes it, claimed by the
-  Wi-Fi node as `lpo`. With no consumer the clock was gated as unused late in
-  boot, and the firmware died right after download ("firmware is dead"),
-  depending on whether `brcmfmac` won that race.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -135,15 +130,37 @@ Xorg's modesetting driver, then Retrobox.
 | Display panel (DSI) | tegra-drm, panel-nx-dsi | to check |
 | Touch screen | stmfts | to check |
 | Built-in controls | joycon-serdev | to check |
-| Wi-Fi (BCM4356) | brcmfmac | works with `0004` and `0006`: Debian firmware, no NVRAM, 5 GHz VHT80 |
+| Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, no NVRAM, 5 GHz VHT80 |
 | Bluetooth (BCM4356) | hci_bcm | to check |
 | Audio (RT5639) | tegra210 AHUB, rt5640 | to check |
 | Battery, charger | max17042, bq24190 | to check |
 | Video decoding | NVDEC | to check |
 | Fan, thermal | pwm-fan, soctherm | to check |
 | Suspend | | to check |
+| Home button LED (Lite) | none | not wired up, see below |
 
 What is lost for good: nvpmodel and its indicator (the kernel drives the
 clocks) and the kernel patches of `patches/kernel/` (they are for 4.9). The
 L4T multimedia packages go too: hardware video decoding (Moonlight) is to be
 found again on the new kernel.
+
+#### The Home button LED
+
+The Lite has a blue notification LED under the Home button. It is driven by
+the PMC blink output on pin PY5 (`clk_32k_out_py5`, "Notification LED Clock"
+in L4T's vali pinmux): with the pin muxed to `blink` and the `pmc_blink`
+clock enabled, the LED lights up at full strength, as a plain 32 kHz clock
+reaches it. L4T meant to drive it as a `pwm-leds` device (`blue`) through its
+`tegra-pmc-led-soft-blink-pwm`, but left that disabled; mainline has no such
+driver. The PMC registers involved (base `0x7000e400`):
+
+| Register | Offset | What |
+| :--- | :--- | :--- |
+| `PMC_CNTRL` | `0x00` | bit 7, `BLINK_EN` |
+| `PMC_DPD_PADS_ORIDE` | `0x1c` | bit 20, blink pad override |
+| `PMC_BLINK_TIMER` | `0x40` | on time (bits 14:0) and off time (bits 31:16), in 32 kHz ticks; 0 is always on |
+
+To light it from the device tree, mux PY5 to `blink` without tristate, and
+give some node `clocks = <&tegra_pmc TEGRA_PMC_CLK_BLINK>` that its driver
+enables. Blinking it needs a small driver (or a `leds` device) that writes
+`PMC_BLINK_TIMER`.

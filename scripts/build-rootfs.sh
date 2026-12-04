@@ -236,7 +236,9 @@ fi
 # from .deb packages at a pinned hash. One line per file:
 #   URL SHA256 MEMBER TARGET
 # MEMBER is the path in the package, TARGET the one in the rootfs, under usr/
-# (copying a top-level lib/ in would replace the merged-/usr symlink).
+# (copying a top-level lib/ in would replace the merged-/usr symlink). A file
+# inside a tarball of the package is named ARCHIVE::PATH (switch-bsp keeps
+# the Switch's firmware in opt/switchroot/modules.tar.gz).
 FIRMWARE_LIST="${NXD_CONFIG_DIR}/firmware/${VARIANT}.list"
 if [[ -f "${FIRMWARE_LIST}" ]]; then
     for tool in curl dpkg-deb sha256sum; do
@@ -264,8 +266,16 @@ if [[ -f "${FIRMWARE_LIST}" ]]; then
             die "${url##*/} has sha256 ${got}, not ${sum}"
         fi
         install -d "$(dirname "${STAGE}/nxd-firmware/${target}")"
-        dpkg-deb --fsys-tarfile "${deb}" | tar -xO "./${member#./}" > "${STAGE}/nxd-firmware/${target}" ||
-            die "${url##*/} has no ${member}"
+        outer="${member%%::*}"
+        dpkg-deb --fsys-tarfile "${deb}" | tar -xO "./${outer#./}" > "${STAGE}/nxd-firmware/${target}" ||
+            die "${url##*/} has no ${outer}"
+        if [[ "${member}" == *::* ]]; then
+            inner="${member#*::}"
+            mv "${STAGE}/nxd-firmware/${target}" "${STAGE}/nxd-firmware.tar"
+            tar -xOf "${STAGE}/nxd-firmware.tar" "./${inner#./}" > "${STAGE}/nxd-firmware/${target}" ||
+                die "${outer} in ${url##*/} has no ${inner}"
+            rm -f "${STAGE}/nxd-firmware.tar"
+        fi
         chmod 644 "${STAGE}/nxd-firmware/${target}"
         log "firmware: /${target} (from ${url##*/})"
     done < "${FIRMWARE_LIST}"

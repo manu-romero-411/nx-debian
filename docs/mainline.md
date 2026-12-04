@@ -78,10 +78,14 @@ own go in `config/kernel/patches/`:
 - `0004-vali-wifi-pins.patch`: on the Lite, the Wi-Fi pins (PH0 RF disable,
   PH1 `WL_REG_ON`, PH2 wake) configured as L4T has them. The bootloader
   leaves them tristated, so the BCM4356 stayed off and its PCIe link down.
-  With them, `brcmfmac` runs Debian's `brcmfmac4356-pcie.bin` without an
-  NVRAM file. L4T's `nvidia-l4t-firmware` is no help: its `nvram.txt` and
-  `fw_bcmdhd.bin` are for the Jetson's BCM4354 over SDIO. Without NVRAM the
-  chip has Broadcom's default MAC address; `config/overlay/mainline` sets the
+  With them, `brcmfmac` loads Debian's `brcmfmac4356-pcie.bin`. It also
+  needs the board's NVRAM (RF calibration): without one the firmware came up
+  a few times and then died at its first command ("firmware is dead"). The
+  NVRAM is Switchroot's, taken from `switch-bsp` (`config/firmware`) and
+  installed as `brcmfmac4356-pcie.txt`, which brcmfmac falls back to on every
+  model. L4T's `nvidia-l4t-firmware` is no help: its `nvram.txt` and
+  `fw_bcmdhd.bin` are for the Jetson's BCM4354 over SDIO. The NVRAM has
+  Broadcom's placeholder MAC address; `config/overlay/mainline` sets the
   console's own one, which boot.scr writes to `/chosen/nvidia,wifi-mac`, from
   a udev rule (`nxd-wifi-mac`).
 - `0005-vali-touch-irq-pullup.patch`: on the Lite, a pull-up for the touch
@@ -130,7 +134,7 @@ Xorg's modesetting driver, then Retrobox.
 | Display panel (DSI) | tegra-drm, panel-nx-dsi | to check |
 | Touch screen | stmfts | to check |
 | Built-in controls | joycon-serdev | to check |
-| Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, no NVRAM, 5 GHz VHT80 |
+| Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, Switchroot NVRAM |
 | Bluetooth (BCM4356) | hci_bcm | to check |
 | Audio (RT5639) | tegra210 AHUB, rt5640 | to check |
 | Battery, charger | max17042, bq24190 | to check |

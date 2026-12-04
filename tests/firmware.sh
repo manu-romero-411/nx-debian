@@ -36,6 +36,10 @@ mkdir -p "${tmp}/pkg/DEBIAN" "${tmp}/pkg/lib/firmware"
 printf 'Package: fake-firmware\nVersion: 1\nArchitecture: arm64\nMaintainer: nxd <nxd@example.org>\nDescription: test\n' \
     > "${tmp}/pkg/DEBIAN/control"
 printf 'xusb blob\n' > "${tmp}/pkg/lib/firmware/tegra21x_xusb_firmware"
+# And a file inside a tarball of the package, as switch-bsp has its firmware.
+mkdir -p "${tmp}/inner/firmware/brcm" "${tmp}/pkg/opt"
+printf 'nvram\n' > "${tmp}/inner/firmware/brcm/nvram.txt"
+tar -czf "${tmp}/pkg/opt/modules.tar.gz" -C "${tmp}/inner" ./firmware
 dpkg-deb --build "${tmp}/pkg" "${tmp}/fw.deb" > /dev/null
 SUM="$(sha256sum "${tmp}/fw.deb" | cut -d ' ' -f 1)"
 TARGET="usr/lib/firmware/nvidia/tegra210b01/xusb.bin"
@@ -72,6 +76,14 @@ check "a pinned package builds" build
 check "the file is copied to its target" cmp -s "${tmp}/root/${TARGET}" "${tmp}/pkg/lib/firmware/tegra21x_xusb_firmware"
 check "the package is kept in the download cache" test -f "${NXD_DOWNLOADS_DIR}/firmware/${SUM}.deb"
 
+NESTED="usr/lib/firmware/brcm/brcmfmac4356-pcie.txt"
+printf 'file://%s %s opt/modules.tar.gz::firmware/brcm/nvram.txt %s\n' "${tmp}/fw.deb" "${SUM}" "${NESTED}" > "${LIST}"
+check "a file inside a tarball of the package builds" build
+check "the file inside the tarball is copied to its target" cmp -s "${tmp}/root/${NESTED}" "${tmp}/inner/firmware/brcm/nvram.txt"
+printf 'file://%s %s opt/modules.tar.gz::firmware/missing %s\n' "${tmp}/fw.deb" "${SUM}" "${NESTED}" > "${LIST}"
+check_not "a file the tarball lacks is refused" build
+
+printf 'file://%s %s lib/firmware/tegra21x_xusb_firmware %s\n' "${tmp}/fw.deb" "${SUM}" "${TARGET}" > "${LIST}"
 rm -f "${tmp}/fw.deb"
 check "the cached package is used again" build
 

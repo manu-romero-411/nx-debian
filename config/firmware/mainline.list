@@ -5,3 +5,11 @@
 # nvidia/tegra210b01/xusb.bin, which linux-firmware lacks. NVIDIA's L4T R32.7.6
 # has one XUSB firmware for the whole T210 family; L4S ships it under this name.
 https://repo.download.nvidia.com/jetson/t210/pool/main/n/nvidia-l4t-xusb-firmware/nvidia-l4t-xusb-firmware_32.7.6-20241104234540_arm64.deb 298d1a481babdd84e5ae74a64576f3263e3cc08852f3fb39a479655a5b95ef86 lib/firmware/tegra21x_xusb_firmware usr/lib/firmware/nvidia/tegra210b01/xusb.bin
+
+# The NVRAM of the Wi-Fi chip (BCM4356): its RF calibration for the Switch's
+# board. Without it Debian's firmware dies at its first command ("firmware is
+# dead"). switch-bsp has one for every model; installed under the generic
+# name, as brcmfmac falls back to it whatever the board. Its MAC address is
+# Broadcom's placeholder: nxd-wifi-mac sets the console's own. Pinned to a
+# commit of the repository, as its pool drops the old versions.
+https://github.com/theofficialgman/l4t-debs/raw/2ddcf2ae21dfc1d5a8b075dc01272a57759459ab/pool/noble/s/switch-bsp/switch-bsp_5.1.2-34+24.04_all.deb 3652c4303bf274e9148fde70ef6023c6cb3ade48b6d1170179d9caba6b975f4e opt/switchroot/modules.tar.gz::firmware/brcm/brcmfmac4356A3-pcie.txt usr/lib/firmware/brcm/brcmfmac4356-pcie.txt

@@ -141,12 +141,12 @@ class Domain:
         return below[-1] if below else self.steps[0]
 
     def set_range(self, low, high):
-        """Apply [low, high]; implemented by each kind of clock."""
-        raise NotImplementedError
+        """Apply [low, high]: only the clocks read from sysfs can."""
+        raise PerfError(f"{self.name}: cannot be set from here")
 
     def current(self):
-        """The current rate in Hz, or None."""
-        raise NotImplementedError
+        """The current rate in Hz, or None if unknown."""
+        return None
 
 
 class CpuDomain(Domain):
@@ -212,7 +212,8 @@ class EmcDomain(Domain):
 
 
 def detect_domains():
-    """The clocks this kernel lets us cap, by name."""
+    """The clocks this kernel lets us cap, by name. The memory's steps are in
+    debugfs, which only root reads: others take them from the daemon."""
     domains = {}
     policies = sorted(glob.glob(CPUFREQ_GLOB))
     if policies:
@@ -222,6 +223,11 @@ def detect_domains():
         domains["gpu"] = GpuDomain(gpus[0])
     if os.path.isfile(f"{EMC_DEBUGFS}/available_rates"):
         domains["emc"] = EmcDomain(EMC_DEBUGFS)
+    else:
+        status = daemon_running() or {}
+        steps = status.get("steps_hz", {}).get("emc")
+        if steps:
+            domains["emc"] = Domain("emc", steps)
     return {name: domain for name, domain in domains.items() if domain.steps}
 
 
@@ -540,6 +546,8 @@ class Daemon:
                 "caps_mhz": {name: float(mhz(high))
                              for name, (_, high) in caps.items()},
                 "emc_mhz": float(mhz(emc_now)) if emc_now else None,
+                "steps_hz": {name: domain.steps
+                             for name, domain in self.domains.items()},
                 "pid": os.getpid(),
                 "time": time.time(),
             })
@@ -570,6 +578,9 @@ def daemon_running():
         with open(STATUS_FILE, encoding="utf-8") as handle:
             status = json.load(handle)
         os.kill(status["pid"], 0)
+    except PermissionError:
+        # Alive, and root's: the usual case for a user.
+        pass
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if time.time() - status.get("time", 0) > STATUS_EVERY * 3:
@@ -701,7 +712,7 @@ def main():
         prog="nxd-perf",
         description="Performance profiles (CPU, GPU and memory clock caps) "
                     "and battery guard of the Switch.")
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command")
     for name, helptext in (("list", "list the profiles"),
                            ("status", "show what is applied"),
                            ("info", "show the clock steps of this console")):
@@ -713,6 +724,9 @@ def main():
     commands.add_parser("get", help="print the chosen profile")
     commands.add_parser("daemon", help="run the service (nxd-perf.service)")
     args = parser.parse_args()
+    if not args.command:
+        parser.print_help()
+        return 0
 
     handlers = {"list": command_list, "set": command_set, "get": command_get,
                 "status": command_status, "info": command_info,

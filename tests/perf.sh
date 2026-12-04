@@ -167,6 +167,25 @@ check "the 2017 Switch defaults to handheld" grep -qx 'handheld' <(perf get)
 check "max is clamped to what Erista has" \
     grep -q '^  max  *cpu   1785  gpu  998.4  emc   1600 ' <(perf list)
 
+# A user, with the daemon running as root: no debugfs, and the daemon's pid
+# cannot be signalled (EPERM). pid 1 stands for it.
+ROOT="${tmp}/user"
+fake_console "${ROOT}" "nintendo,hoag" "${LITE_CPU}" "${LITE_GPU}" "${LITE_EMC}"
+rm -rf "${ROOT}/sys/kernel/debug"
+mkdir -p "${ROOT}/run/nxd-perf"
+python3 - "${ROOT}/run/nxd-perf/status.json" << 'PY'
+import json, sys, time
+json.dump({"model": "hoag", "profile": "balanced", "applied_profile": "balanced",
+           "source": "charger", "battery": None, "guard": {"level": 0, "reason": ""},
+           "caps_mhz": {"emc": 2133.0}, "emc_mhz": 1600.0,
+           "steps_hz": {"emc": [204000000, 1600000000, 2133000000]},
+           "pid": 1, "time": time.time()}, open(sys.argv[1], "w"))
+PY
+check "a root daemon is seen as running" bash -c "! perf status | grep -q 'not running'"
+check "a user gets the memory steps from the daemon" grep -q '^emc: 204 1600 2133$' <(perf info)
+check "a user's list shows the memory cap" grep -q '^\* balanced .* emc   2133 ' <(perf list)
+check "no command prints the help" grep -q '^usage: nxd-perf' <(perf)
+
 echo
 echo "${PASS} passed, ${FAIL} failed"
 [[ "${FAIL}" -eq 0 ]]

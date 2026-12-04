@@ -1,0 +1,3 @@
+# nxd-perf, the performance profiles and battery guard (usr/local/bin/nxd-perf):
+# a Python script, the standard library only.
+python3

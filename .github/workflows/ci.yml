@@ -27,7 +27,7 @@ jobs:
       - name: shellcheck
         run: shellcheck -x -S style nxd scripts/*.sh scripts/lib/*.sh config/hooks/*.sh config/hooks/*/*.sh config/pre-hooks/*.sh tests/*.sh
       - name: pylint
-        run: pylint scripts/*.py
+        run: pylint scripts/*.py config/overlay/mainline/usr/local/bin/nxd-perf
       - name: Lists, variants and dry runs
         run: tests/test-lists.sh
       - name: Release packages (fake GitHub API)
@@ -38,6 +38,8 @@ jobs:
         run: tests/dtimg.sh
       - name: Firmware from packages
         run: tests/firmware.sh
+      - name: Performance profiles (fake sysfs)
+        run: tests/perf.sh
 
   integration:
     name: Rootfs and image tests

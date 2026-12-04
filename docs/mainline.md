@@ -92,6 +92,9 @@ own go in `config/kernel/patches/`:
   screen interrupt (PX1), as L4T has. Without it the level-low interrupt
   fired about 800 times a second, and its real-time handler thread stalled
   input: the mouse stuttered and the built-in controls kept reconnecting.
+- `0006-tegra210b01-dfll-2091.patch`: on Mariko, the DFLL opened to 2091
+  MHz (`nvidia,dfll-max-freq-khz`), past the 1963.5 MHz the speedo table
+  gives most parts; their voltage tables go to 2397. `nxd-perf` caps it.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -143,9 +146,61 @@ aquarium run at 60 fps. `/etc/firefox-esr/nxd-gpu.js` turns on Firefox's
 GPU path, which it otherwise keeps off on Tegra (Firefox is not in the
 image).
 
-On battery, heavy GPU load can cut the power at once (at around 40%, the
-WebGL aquarium on zink): the console needs power limits on battery, still
-to do.
+On battery, heavy GPU load could cut the power at once (at around 40%, the
+WebGL aquarium on zink, with nothing capping the GPU at 1267.2 MHz): see
+the performance profiles below.
+
+### Performance profiles and the battery guard
+
+nvpmodel is gone with L4T; `nxd-perf` takes its place. A profile caps the
+CPU, GPU and memory clocks, and below the caps the kernel scales them with
+the load (schedutil for the CPU, nouveau's devfreq for the GM20B, the
+bandwidth requests for the EMC), so an idle console stays slow whatever the
+profile.
+
+| Profile | CPU | GPU | Memory | |
+| :--- | ---: | ---: | ---: | :--- |
+| `powersave` | 1020 | 307.2 | 1331.2 | light use, under 10% battery |
+| `handheld` | 1020 | 384 | 1600 | Horizon handheld |
+| `docked` | 1020 | 768 | 1600 | Horizon docked |
+| `boost` | 1785 | 76.8 | 1600 | Horizon's loading boost |
+| `balanced` | 1785 | 921.6 | 2133 | default on Mariko and the Lite |
+| `performance` | 1963.5 | 998.4 | 2133 | the top of stock silicon |
+| `max` | 2091 | 1267.2 | 2133 | `performance` on battery |
+
+Clocks in MHz; a value the console does not have becomes the step below it
+(a 2017 Switch, Erista, stops at its CPU bin, 998.4 MHz on the GPU and 1600
+on the memory; it defaults to `handheld`). The memory runs at the rates of
+the timing tables the bootloader passes: 2133 needs Hekate's overclocked
+ones. The GPU steps are nouveau's, 76.8 MHz apart (921.6, not sys-clk's
+rounded 921). The CPU reaches 2091 MHz on Mariko with `0006`, which opens
+the DFLL past the 1963.5 MHz of the speedo table.
+
+    nxd-perf list            # the profiles, on this console's steps
+    nxd-perf set balanced    # kept across reboots
+    nxd-perf status          # what is applied, the battery, the clocks now
+    nxd-perf info            # the steps of each clock
+
+`set` runs itself through pkexec: the user at the console needs no password
+(the polkit policy `org.nxdebian.perf`), anyone else an administrator's. The
+labwc menu has a Performance submenu. `list`, `status` and `info` take
+`--json`, for other tools to build on.
+
+`nxd-perf.service` applies the profile and guards the battery. The Switch's
+over-current alarms are not wired (L4T keeps them off too), so a battery
+that cannot hold the load just cuts the power. On battery, while the
+voltage sags under 3400 mV or the battery gives over 3000 mA (2600 on the
+Lite), the service lowers the GPU cap, then the CPU's, by one step every
+half second (three when far over), down to 307.2 and 1020 MHz, and raises
+them again after 10 calm seconds. The memory is never touched (each change
+retrains it). Under 10% it applies `powersave`; under 3300 mV for 15
+seconds, or at 2%, it powers off cleanly. Profiles with `battery =` (`max`)
+use another one off the charger.
+
+The values live in `/usr/local/share/nxd-perf/nxd-perf.conf`; sections of
+`/etc/nxd-perf.conf` add profiles or change single values, per model too
+(`[model:hoag]`: hoag the Lite, iowa the Mariko Switch, aula the OLED, icosa
+the 2017 one). The service picks up a change within two seconds.
 
 ### 4. Hardware
 
@@ -157,7 +212,7 @@ to do.
 | Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, Switchroot NVRAM |
 | Bluetooth (BCM4356) | hci_bcm | to check |
 | Audio (RT5639) | tegra210 AHUB, rt5640 | to check |
-| Battery, charger | max17042, bq24190 | to check |
+| Battery, charger | max17042, bq24190 | works: read by `nxd-perf` |
 | Video decoding | NVDEC | to check |
 | Fan, thermal | pwm-fan, soctherm | to check |
 | Suspend | | to check |

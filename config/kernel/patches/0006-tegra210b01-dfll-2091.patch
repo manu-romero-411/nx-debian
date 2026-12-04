@@ -1,0 +1,35 @@
+From 20434476ee1dadc02a61ac55e0fcb9ed7bec6955 Mon Sep 17 00:00:00 2001
+From: Manu <manu@localhost>
+Date: Fri, 4 Dec 2026 20:53:17 +0000
+Subject: [PATCH] arm64: dts: tegra210b01-nx: let the DFLL reach 2091 MHz
+
+Most Mariko parts get 1963.5 MHz from the speedo table, though the
+voltage tables of every bin go to 2397 MHz. Open the DFLL to 2091 MHz,
+the top of the fastest bin, for the performance profiles to cap from
+userspace. The thermal trips still throttle it.
+---
+ arch/arm64/boot/dts/nvidia/tegra210b01-nx.dtsi | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01-nx.dtsi b/arch/arm64/boot/dts/nvidia/tegra210b01-nx.dtsi
+index ba05588a1..ef67cd98a 100644
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01-nx.dtsi
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01-nx.dtsi
+@@ -911,7 +911,13 @@ tegra_clk_dfll: clock@70110000 {
+ 		nvidia,cg = <2>;
+ 		nvidia,i2c-fs-rate = <400000>;
+ 		nvidia,pmic-undershoot-gb = <0>; /* Use pmic default min */
+-		/* nvidia,dfll-max-freq-khz = <1683000>; */
++		/*
++		 * The speedo tables stop most Mariko parts at 1963.5 MHz, but
++		 * their voltage tables go to 2397 MHz: open the DFLL to 2091
++		 * MHz, the top of the fastest Mariko bin. Userspace caps it
++		 * (nxd-perf); the thermal trips still throttle it.
++		 */
++		nvidia,dfll-max-freq-khz = <2091000>;
+ 	};
+ 
+ 	cpus {
+-- 
+2.43.0
+

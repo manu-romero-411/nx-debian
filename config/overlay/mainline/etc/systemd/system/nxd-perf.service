@@ -1,0 +1,19 @@
+# Performance profiles and battery guard of nx-debian (nxd-perf): applies the
+# chosen profile's clock caps and lowers them while the battery cannot hold
+# the load. Enabled by config/hooks/mainline/10-nxd-perf.sh.
+[Unit]
+Description=Performance profiles and battery guard (nxd-perf)
+# The memory controller is reached through debugfs.
+Wants=sys-kernel-debug.mount
+After=sys-kernel-debug.mount systemd-modules-load.service
+
+[Service]
+ExecStart=/usr/local/bin/nxd-perf daemon
+Restart=on-failure
+RestartSec=2
+StateDirectory=nxd-perf
+RuntimeDirectory=nxd-perf
+RuntimeDirectoryPreserve=no
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- nxd-perf as root through pkexec: the user at the console (the active
+     local session) changes the profile without a password; anyone else, an
+     ssh login included, needs an administrator's. -->
+<policyconfig>
+  <action id="org.nxdebian.perf">
+    <description>Change the performance profile</description>
+    <message>Authentication is required to change the performance profile</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/nxd-perf</annotate>
+  </action>
+</policyconfig>

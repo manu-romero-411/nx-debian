@@ -10,6 +10,32 @@
       <action name="Execute" command="foot nmtui"/>
     </item>
     <separator/>
+    <!-- nxd-perf: pkexec lets the user at the console change it. -->
+    <menu id="performance-menu" label="Performance">
+      <item label="Power save">
+        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set powersave"/>
+      </item>
+      <item label="Handheld">
+        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set handheld"/>
+      </item>
+      <item label="Docked">
+        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set docked"/>
+      </item>
+      <item label="Balanced">
+        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set balanced"/>
+      </item>
+      <item label="Performance">
+        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set performance"/>
+      </item>
+      <item label="Max (charger)">
+        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set max"/>
+      </item>
+      <separator/>
+      <item label="Status">
+        <action name="Execute" command="foot --hold nxd-perf status"/>
+      </item>
+    </menu>
+    <separator/>
     <item label="Reload labwc">
       <action name="Reconfigure"/>
     </item>

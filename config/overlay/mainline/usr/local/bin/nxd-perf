@@ -1,0 +1,736 @@
+#!/usr/bin/python3
+# pylint: disable=invalid-name
+"""Performance profiles of the Switch on the mainline kernel, and a battery guard.
+
+A profile caps the CPU, GPU and memory (EMC) clocks; below the caps the
+kernel's governors (schedutil, simple_ondemand, the EMC bandwidth requests)
+still scale the clocks with the load, so an idle console stays slow and cool
+whatever the profile.
+
+On battery, `nxd-perf daemon` (nxd-perf.service) also watches the battery:
+when its voltage sags or its current goes over the limit of the model, it
+lowers the GPU, then the CPU, cap one step at a time, and raises them again
+once the load is gone. The Switch has no working over-current throttling of
+its own on this kernel, and a battery that cannot hold the load cuts the
+power at once. When the battery is empty, it powers the console off cleanly.
+
+Profiles and limits: /usr/local/share/nxd-perf/nxd-perf.conf, overridden by
+/etc/nxd-perf.conf. The chosen profile: /var/lib/nxd-perf/profile. What the
+daemon applies: /run/nxd-perf/status.json.
+"""
+
+import argparse
+import configparser
+import dataclasses
+import glob
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+# Every path below lives under this one: the tests point it at a fake tree.
+ROOT = os.environ.get("NXD_PERF_ROOT", "")
+
+CONFIG_FILES = (f"{ROOT}/usr/local/share/nxd-perf/nxd-perf.conf",
+                f"{ROOT}/etc/nxd-perf.conf")
+STATE_FILE = f"{ROOT}/var/lib/nxd-perf/profile"
+STATUS_FILE = f"{ROOT}/run/nxd-perf/status.json"
+SELF = "/usr/local/bin/nxd-perf"
+
+CPUFREQ_GLOB = f"{ROOT}/sys/devices/system/cpu/cpufreq/policy*"
+DEVFREQ_GLOB = f"{ROOT}/sys/class/devfreq/*.gpu"
+EMC_DEBUGFS = f"{ROOT}/sys/kernel/debug/emc"
+EMC_CLK_RATE = f"{ROOT}/sys/kernel/debug/clk/emc/clk_rate"
+POWER_SUPPLY_GLOB = f"{ROOT}/sys/class/power_supply/*"
+COMPATIBLE = f"{ROOT}/proc/device-tree/compatible"
+
+# The models, by the codename in the first matching compatible string.
+MODELS = {
+    "nintendo,hoag": ("hoag", "Switch Lite"),
+    "nintendo,iowa": ("iowa", "Switch (2019, Mariko)"),
+    "nintendo,aula": ("aula", "Switch OLED"),
+    "nintendo,icosa": ("icosa", "Switch (2017, Erista)"),
+}
+
+DOMAINS = ("cpu", "gpu", "emc")
+
+TICK_BATTERY = 0.5
+TICK_CHARGER = 2.0
+STATUS_EVERY = 5.0
+
+
+class PerfError(Exception):
+    """An error to report to the user, without a traceback."""
+
+
+def log(message):
+    """Write a line to the journal (the daemon's stdout)."""
+    print(message, flush=True)
+
+
+def read_text(path, default=None):
+    """The stripped contents of a sysfs file, or default if it cannot be read."""
+    try:
+        with open(path, encoding="ascii") as handle:
+            return handle.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return default
+
+
+def read_int(path, default=None):
+    """An integer sysfs file, or default."""
+    text = read_text(path)
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return default
+
+
+def write_text(path, value):
+    """Write a value to a sysfs or debugfs file."""
+    with open(path, "w", encoding="ascii") as handle:
+        handle.write(f"{value}\n")
+
+
+def mhz(hertz):
+    """Hz as a short MHz string: 921600000 -> 921.6."""
+    return f"{hertz / 1e6:.1f}".rstrip("0").rstrip(".")
+
+
+def detect_model():
+    """(codename, name) of the console, from the device tree."""
+    raw = read_bytes(COMPATIBLE)
+    for compatible in raw.split(b"\0"):
+        model = MODELS.get(compatible.decode("ascii", "replace"))
+        if model:
+            return model
+    return ("unknown", "unknown model")
+
+
+def read_bytes(path):
+    """The raw contents of a file, or b"" if it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return b""
+
+
+class Domain:
+    """A clock the profiles cap: its steps, in Hz, and how to set its range."""
+
+    def __init__(self, name, steps):
+        self.name = name
+        self.steps = sorted(set(steps))
+
+    @property
+    def available(self):
+        """Whether there is anything to choose: more than one step."""
+        return len(self.steps) > 1
+
+    def floor(self, hertz):
+        """The highest step at or below hertz (the lowest step if none is)."""
+        below = [step for step in self.steps if step <= hertz]
+        return below[-1] if below else self.steps[0]
+
+    def lower(self, hertz):
+        """The step below hertz, or hertz if it is the lowest."""
+        below = [step for step in self.steps if step < hertz]
+        return below[-1] if below else self.steps[0]
+
+    def set_range(self, low, high):
+        """Apply [low, high]; implemented by each kind of clock."""
+        raise NotImplementedError
+
+    def current(self):
+        """The current rate in Hz, or None."""
+        raise NotImplementedError
+
+
+class CpuDomain(Domain):
+    """The CPU cluster (cpufreq, kHz)."""
+
+    def __init__(self, policies):
+        self.policies = policies
+        steps = []
+        for policy in policies:
+            listed = read_text(f"{policy}/scaling_available_frequencies", "")
+            steps += [int(khz) * 1000 for khz in listed.split()]
+            if not listed:
+                steps += [read_int(f"{policy}/cpuinfo_min_freq", 0) * 1000,
+                          read_int(f"{policy}/cpuinfo_max_freq", 0) * 1000]
+        super().__init__("cpu", [step for step in steps if step > 0])
+
+    def set_range(self, low, high):
+        for policy in self.policies:
+            # The kernel refuses a maximum below the minimum: lower the
+            # minimum first, then set both.
+            write_text(f"{policy}/scaling_min_freq", self.steps[0] // 1000)
+            write_text(f"{policy}/scaling_max_freq", high // 1000)
+            write_text(f"{policy}/scaling_min_freq", low // 1000)
+
+    def current(self):
+        khz = read_int(f"{self.policies[0]}/scaling_cur_freq")
+        return khz * 1000 if khz else None
+
+
+class GpuDomain(Domain):
+    """The GM20B (nouveau's devfreq, Hz)."""
+
+    def __init__(self, path):
+        self.path = path
+        listed = read_text(f"{path}/available_frequencies", "")
+        super().__init__("gpu", [int(hertz) for hertz in listed.split()])
+
+    def set_range(self, low, high):
+        write_text(f"{self.path}/min_freq", self.steps[0])
+        write_text(f"{self.path}/max_freq", high)
+        write_text(f"{self.path}/min_freq", low)
+
+    def current(self):
+        return read_int(f"{self.path}/cur_freq")
+
+
+class EmcDomain(Domain):
+    """The memory controller (debugfs, Hz; root only). Its rates are those of
+    the timing tables the bootloader passes: without them it has one."""
+
+    def __init__(self, path):
+        self.path = path
+        listed = read_text(f"{path}/available_rates", "")
+        super().__init__("emc", [int(hertz) for hertz in listed.split()])
+
+    def set_range(self, low, high):
+        write_text(f"{self.path}/min_rate", self.steps[0])
+        write_text(f"{self.path}/max_rate", high)
+        write_text(f"{self.path}/min_rate", low)
+
+    def current(self):
+        return read_int(EMC_CLK_RATE)
+
+
+def detect_domains():
+    """The clocks this kernel lets us cap, by name."""
+    domains = {}
+    policies = sorted(glob.glob(CPUFREQ_GLOB))
+    if policies:
+        domains["cpu"] = CpuDomain(policies)
+    gpus = sorted(glob.glob(DEVFREQ_GLOB))
+    if gpus:
+        domains["gpu"] = GpuDomain(gpus[0])
+    if os.path.isfile(f"{EMC_DEBUGFS}/available_rates"):
+        domains["emc"] = EmcDomain(EMC_DEBUGFS)
+    return {name: domain for name, domain in domains.items() if domain.steps}
+
+
+class Config:
+    """Profiles and limits, with the values of the console's model on top."""
+
+    def __init__(self, model):
+        self.model = model
+        self.parser = configparser.ConfigParser(inline_comment_prefixes=("#",))
+        self.parser.read(CONFIG_FILES)
+        self.mtime = self._mtime()
+
+    @staticmethod
+    def _mtime():
+        return tuple(os.stat(path).st_mtime if os.path.exists(path) else 0
+                     for path in CONFIG_FILES)
+
+    def changed(self):
+        """Whether a configuration file changed since it was read."""
+        return self._mtime() != self.mtime
+
+    def setting(self, key, fallback=None):
+        """A setting of [model:<codename>], else of [defaults]."""
+        for section in (f"model:{self.model}", "defaults"):
+            if self.parser.has_option(section, key):
+                return self.parser.get(section, key)
+        return fallback
+
+    def number(self, key, fallback):
+        """A numeric setting."""
+        try:
+            return float(self.setting(key, fallback))
+        except ValueError as error:
+            raise PerfError(f"{key}: not a number") from error
+
+    def profiles(self):
+        """The names of the profiles, in the order of the files."""
+        return [section.split(":", 1)[1] for section in self.parser.sections()
+                if section.startswith("profile:")]
+
+    def profile(self, name):
+        """The section of a profile."""
+        section = f"profile:{name}"
+        if not self.parser.has_section(section):
+            raise PerfError(f"no profile {name}: see `nxd-perf list`")
+        return self.parser[section]
+
+    def default_profile(self):
+        """The profile used when none was chosen."""
+        return self.setting("default", self.profiles()[0])
+
+
+def profile_caps(config, name, domains):
+    """{domain: (min Hz, max Hz)} of a profile, on this console's steps."""
+    section = config.profile(name)
+    caps = {}
+    for name_, domain in domains.items():
+        high = domain.steps[-1]
+        if name_ in section:
+            high = domain.floor(float(section[name_]) * 1e6)
+        low = domain.steps[0]
+        if f"{name_}_min" in section:
+            low = min(domain.floor(float(section[f"{name_}_min"]) * 1e6), high)
+        caps[name_] = (low, high)
+    return caps
+
+
+def chosen_profile(config):
+    """The profile chosen with `nxd-perf set`, or the default one."""
+    name = read_text(STATE_FILE)
+    if name and f"profile:{name}" in config.parser:
+        return name
+    return config.default_profile()
+
+
+class Battery:  # pylint: disable=too-few-public-methods
+    """The fuel gauge (max17050) and whether a charger feeds the console."""
+
+    def __init__(self):
+        self.path = None
+        for supply in sorted(glob.glob(POWER_SUPPLY_GLOB)):
+            if read_text(f"{supply}/type") == "Battery":
+                self.path = supply
+                break
+
+    def read(self):
+        """{status, capacity %, voltage mV, discharge mA} or None."""
+        if not self.path:
+            return None
+        voltage = read_int(f"{self.path}/voltage_now")
+        current = read_int(f"{self.path}/current_now")
+        if voltage is None or current is None:
+            return None
+        return {
+            "status": read_text(f"{self.path}/status", "Unknown"),
+            "capacity": read_int(f"{self.path}/capacity"),
+            "voltage_mv": voltage // 1000,
+            # Negative while discharging: the load the battery carries.
+            "discharge_ma": max(0, -current // 1000),
+        }
+
+
+@dataclasses.dataclass(frozen=True)
+class Limits:
+    """The battery guard's limits for this model (mA, mV, %, Hz)."""
+
+    current: float
+    sag_voltage: float
+    shutdown_voltage: float
+    shutdown_capacity: float
+    cpu_floor: float
+    gpu_floor: float
+
+    @classmethod
+    def read(cls, config):
+        """The limits of the configuration."""
+        return cls(current=config.number("current_limit", 3000),
+                   sag_voltage=config.number("sag_voltage", 3400),
+                   shutdown_voltage=config.number("shutdown_voltage", 3300),
+                   shutdown_capacity=config.number("shutdown_capacity", 2),
+                   cpu_floor=config.number("guard_cpu_floor", 1020) * 1e6,
+                   gpu_floor=config.number("guard_gpu_floor", 307.2) * 1e6)
+
+
+class Guard:
+    """Lowers the GPU, then the CPU, cap while the battery struggles. Never
+    the memory: an EMC change retrains it, too heavy to do every half
+    second."""
+
+    def __init__(self, config):
+        self.limits = Limits.read(config)
+        self.level = 0
+        self.reason = ""
+        self.last_change = 0.0
+        self.calm_since = None
+        self.low_since = None
+        self.empty = False
+
+    def reset(self):
+        """On the charger: nothing to guard."""
+        self.level = 0
+        self.reason = ""
+        self.calm_since = None
+        self.low_since = None
+
+    def update(self, battery, now):
+        """React to a battery reading; True, once, when the console must power
+        off."""
+        voltage = battery["voltage_mv"]
+        current = battery["discharge_ma"]
+        if voltage < self.limits.sag_voltage or current > self.limits.current:
+            self.calm_since = None
+            if now - self.last_change >= TICK_BATTERY:
+                # Far over the limit: three steps at once.
+                hard = (voltage < self.limits.sag_voltage - 100
+                        or current > self.limits.current * 1.15)
+                self.level += 3 if hard else 1
+                self.last_change = now
+                self.reason = f"{voltage} mV, {current} mA"
+        elif self.level and voltage > self.limits.sag_voltage + 100 \
+                and current < self.limits.current * 0.85:
+            if self.calm_since is None:
+                self.calm_since = now
+            elif now - self.calm_since >= 10:
+                self.level -= 1
+                self.calm_since = now
+                self.last_change = now
+                if not self.level:
+                    self.reason = ""
+        else:
+            self.calm_since = None
+
+        # Empty: a voltage that stays low, or the gauge's own reading.
+        if voltage < self.limits.shutdown_voltage:
+            self.low_since = self.low_since or now
+        else:
+            self.low_since = None
+        capacity = battery["capacity"]
+        empty = bool((self.low_since and now - self.low_since >= 15)
+                     or (capacity is not None
+                         and capacity <= self.limits.shutdown_capacity))
+        if empty and not self.empty:
+            self.empty = True
+            return True
+        return False
+
+    def apply(self, caps, domains):
+        """The caps with this level's steps taken off: the GPU down to its
+        floor first, then the CPU. Clamps the level to the steps there are."""
+        caps = dict(caps)
+        steps = 0
+        for name, floor in (("gpu", self.limits.gpu_floor),
+                            ("cpu", self.limits.cpu_floor)):
+            if name not in caps:
+                continue
+            domain = domains[name]
+            low, high = caps[name]
+            floor = domain.floor(floor)
+            while steps < self.level and high > floor:
+                high = domain.lower(high)
+                steps += 1
+            caps[name] = (min(low, high), high)
+        self.level = steps
+        return caps
+
+
+def apply_caps(caps, domains, applied):
+    """Set the ranges that changed since the last call; returns what is set."""
+    for name, (low, high) in caps.items():
+        if applied.get(name) == (low, high):
+            continue
+        try:
+            domains[name].set_range(low, high)
+            applied[name] = (low, high)
+        except OSError as error:
+            log(f"{name}: cannot set {mhz(low)}-{mhz(high)} MHz: {error}")
+    return applied
+
+
+def caps_text(caps):
+    """{domain: (low, high)} as `cpu 1785 gpu 921.6 emc 2133`."""
+    return " ".join(f"{name} {mhz(high)}" for name, (_, high) in caps.items())
+
+
+def write_status(status):
+    """Publish the daemon's state for `nxd-perf status` and other tools."""
+    os.makedirs(os.path.dirname(STATUS_FILE), exist_ok=True)
+    temporary = f"{STATUS_FILE}.tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(status, handle, indent=1)
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, STATUS_FILE)
+
+
+def power_off(reason):
+    """Shut down cleanly before the battery cuts the power."""
+    log(f"battery empty ({reason}): powering off")
+    if ROOT:
+        return
+    subprocess.run(["wall", f"nxd-perf: battery empty ({reason}), powering off"],
+                   check=False)
+    subprocess.run(["systemctl", "poweroff"], check=False)
+
+
+class Daemon:
+    """The loop of nxd-perf.service."""
+
+    def __init__(self):
+        self.model = detect_model()
+        self.domains = detect_domains()
+        self.battery = Battery()
+        self.config = Config(self.model[0])
+        self.guard = Guard(self.config)
+        self.applied = {}
+        # What was last published, and when.
+        self.published = (None, 0.0)
+
+    def reload(self):
+        """Read the configuration again after a change."""
+        self.config = Config(self.model[0])
+        self.guard = Guard(self.config)
+        log("configuration reloaded")
+
+    def effective(self, battery):
+        """(profile, caps) to apply now."""
+        profile = chosen_profile(self.config)
+        on_battery = bool(battery and battery["status"] == "Discharging")
+        if on_battery:
+            # A profile meant for the charger has a battery stand-in.
+            profile = self.config.profile(profile).get("battery", profile)
+            low = self.config.number("low_capacity", 10)
+            if battery["capacity"] is not None and battery["capacity"] <= low:
+                profile = self.config.setting("low_profile", profile)
+        caps = profile_caps(self.config, profile, self.domains)
+        if on_battery:
+            caps = self.guard.apply(caps, self.domains)
+        return profile, caps
+
+    def tick(self):
+        """One pass; returns how long to sleep."""
+        now = time.monotonic()
+        if self.config.changed():
+            self.reload()
+        battery = self.battery.read()
+        on_battery = bool(battery and battery["status"] == "Discharging")
+        if on_battery:
+            if self.guard.update(battery, now):
+                power_off(f"{battery['voltage_mv']} mV, "
+                          f"{battery['capacity']}%")
+        else:
+            self.guard.reset()
+
+        profile, caps = self.effective(battery)
+        if caps != self.applied:
+            log(f"{profile}: {caps_text(caps)}"
+                + (f" (guard {self.guard.level}: {self.guard.reason})"
+                   if self.guard.level else ""))
+        apply_caps(caps, self.domains, self.applied)
+
+        # Published when something changes, and every few seconds for the
+        # battery readings (tools take a stale file for a stopped daemon).
+        key = (chosen_profile(self.config), profile, on_battery,
+               self.guard.level, tuple(sorted(caps.items())))
+        if key != self.published[0] \
+                or now - self.published[1] >= STATUS_EVERY:
+            emc = self.domains.get("emc")
+            emc_now = emc.current() if emc else None
+            write_status({
+                "model": self.model[0],
+                "profile": key[0],
+                "applied_profile": profile,
+                "source": "battery" if on_battery else "charger",
+                "battery": battery,
+                "guard": {"level": self.guard.level,
+                          "reason": self.guard.reason},
+                "caps_mhz": {name: float(mhz(high))
+                             for name, (_, high) in caps.items()},
+                "emc_mhz": float(mhz(emc_now)) if emc_now else None,
+                "pid": os.getpid(),
+                "time": time.time(),
+            })
+            self.published = (key, now)
+        return TICK_BATTERY if on_battery else TICK_CHARGER
+
+    def run(self):
+        """Loop until stopped, then leave the profile's caps (its battery
+        stand-in on battery), without the guard's steps."""
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        log(f"{self.model[1]}: "
+            + ", ".join(f"{name} {mhz(d.steps[0])}-{mhz(d.steps[-1])} MHz"
+                        for name, d in self.domains.items()))
+        if not self.battery.path:
+            log("no battery found: no battery guard")
+        try:
+            while True:
+                time.sleep(self.tick())
+        finally:
+            self.guard.reset()
+            apply_caps(self.effective(self.battery.read())[1], self.domains,
+                       self.applied)
+
+
+def daemon_running():
+    """The daemon's status, if it is running (its status file is fresh)."""
+    try:
+        with open(STATUS_FILE, encoding="utf-8") as handle:
+            status = json.load(handle)
+        os.kill(status["pid"], 0)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if time.time() - status.get("time", 0) > STATUS_EVERY * 3:
+        return None
+    return status
+
+
+def elevate(argv):
+    """Run this command again as root, through polkit (no password for the
+    active local session; see the nxd-perf polkit policy)."""
+    if os.geteuid() == 0 or ROOT:
+        return
+    try:
+        os.execvp("pkexec", ["pkexec", SELF] + argv)
+    except OSError as error:
+        raise PerfError("must run as root") from error
+
+
+def command_list(args, config, domains):
+    """nxd-perf list: the profiles, on this console's clocks."""
+    current = chosen_profile(config)
+    rows = []
+    for name in config.profiles():
+        section = config.profile(name)
+        caps = profile_caps(config, name, domains)
+        rows.append({
+            "name": name,
+            "description": section.get("description", ""),
+            "battery": section.get("battery"),
+            "chosen": name == current,
+            "caps_mhz": {d: float(mhz(high)) for d, (_, high) in caps.items()},
+        })
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return
+    for row in rows:
+        mark = "*" if row["chosen"] else " "
+        clocks = "  ".join(f"{d} {mhz(v * 1e6):>6}"
+                           for d, v in row["caps_mhz"].items())
+        extra = f" (battery: {row['battery']})" if row["battery"] else ""
+        print(f"{mark} {row['name']:<12} {clocks}  {row['description']}{extra}")
+
+
+def command_set(args, config, _domains):
+    """nxd-perf set PROFILE: choose a profile, kept across reboots."""
+    config.profile(args.profile)
+    elevate(["set", args.profile])
+    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+    temporary = f"{STATE_FILE}.tmp"
+    with open(temporary, "w", encoding="ascii") as handle:
+        handle.write(f"{args.profile}\n")
+    os.replace(temporary, STATE_FILE)
+    if daemon_running():
+        return
+    # Without the daemon, apply it at once: no battery guard then.
+    domains = detect_domains()
+    caps = profile_caps(config, args.profile, domains)
+    apply_caps(caps, domains, {})
+    print("nxd-perf.service is not running: applied without the battery guard",
+          file=sys.stderr)
+
+
+def command_get(_args, config, _domains):
+    """nxd-perf get: the chosen profile, for scripts."""
+    print(chosen_profile(config))
+
+
+def command_status(args, config, domains):
+    """nxd-perf status: what is applied, and the clocks now."""
+    status = daemon_running() or {
+        "model": config.model, "profile": chosen_profile(config),
+        "daemon": False, "battery": Battery().read()}
+    status["now_mhz"] = {name: float(mhz(domain.current()))
+                         for name, domain in domains.items()
+                         if domain.current()}
+    if args.json:
+        print(json.dumps(status, indent=1))
+        return
+    battery = status.get("battery")
+    print(f"profile: {status['profile']}"
+          + (f" (applied: {status['applied_profile']})"
+             if status.get("applied_profile") not in (None, status["profile"])
+             else ""))
+    if status.get("daemon") is False:
+        print("daemon: not running (no battery guard)")
+    if battery:
+        print(f"battery: {battery['capacity']}% {battery['status'].lower()}, "
+              f"{battery['voltage_mv']} mV, {battery['discharge_ma']} mA out")
+    guard = status.get("guard")
+    if guard and guard["level"]:
+        print(f"guard: {guard['level']} steps down ({guard['reason']})")
+    for name in DOMAINS:
+        cap = status.get("caps_mhz", {}).get(name)
+        now = status["now_mhz"].get(name) or status.get(f"{name}_mhz")
+        if cap or now:
+            print(f"{name}: {now if now else '?'} MHz"
+                  + (f" (cap {cap})" if cap else ""))
+
+
+def command_info(args, config, domains):
+    """nxd-perf info: the model and the steps of each clock."""
+    info = {"model": config.model,
+            "steps_mhz": {name: [float(mhz(step)) for step in domain.steps]
+                          for name, domain in domains.items()}}
+    if args.json:
+        print(json.dumps(info, indent=1))
+        return
+    print(f"model: {config.model}")
+    for name in DOMAINS:
+        if name in info["steps_mhz"]:
+            steps = " ".join(f"{step:g}" for step in info["steps_mhz"][name])
+            print(f"{name}: {steps}")
+        elif name == "emc" and os.geteuid() != 0:
+            print("emc: run as root to read it (debugfs)")
+        else:
+            print(f"{name}: not found")
+
+
+def command_daemon(_args, _config, _domains):
+    """nxd-perf daemon: the service's loop."""
+    if os.geteuid() != 0 and not ROOT:
+        raise PerfError("the daemon must run as root")
+    Daemon().run()
+
+
+def main():
+    """Parse the command line and run the command."""
+    parser = argparse.ArgumentParser(
+        prog="nxd-perf",
+        description="Performance profiles (CPU, GPU and memory clock caps) "
+                    "and battery guard of the Switch.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, helptext in (("list", "list the profiles"),
+                           ("status", "show what is applied"),
+                           ("info", "show the clock steps of this console")):
+        sub = commands.add_parser(name, help=helptext)
+        sub.add_argument("--json", action="store_true",
+                         help="machine-readable output")
+    sub = commands.add_parser("set", help="choose a profile")
+    sub.add_argument("profile")
+    commands.add_parser("get", help="print the chosen profile")
+    commands.add_parser("daemon", help="run the service (nxd-perf.service)")
+    args = parser.parse_args()
+
+    handlers = {"list": command_list, "set": command_set, "get": command_get,
+                "status": command_status, "info": command_info,
+                "daemon": command_daemon}
+    try:
+        config = Config(detect_model()[0])
+        if not config.profiles():
+            raise PerfError(f"no profiles in {' or '.join(CONFIG_FILES)}")
+        domains = {} if args.command == "daemon" else detect_domains()
+        handlers[args.command](args, config, domains)
+    except PerfError as error:
+        print(f"nxd-perf: {error}", file=sys.stderr)
+        return 1
+    except configparser.Error as error:
+        print(f"nxd-perf: configuration: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

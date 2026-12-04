@@ -56,6 +56,9 @@ MODELS = {
 
 DOMAINS = ("cpu", "gpu", "emc")
 
+# A current out of the battery over this (mA) means it is on battery.
+DISCHARGE_MA = 50
+
 TICK_BATTERY = 0.5
 TICK_CHARGER = 2.0
 STATUS_EVERY = 5.0
@@ -303,6 +306,16 @@ def chosen_profile(config):
     return config.default_profile()
 
 
+def discharging(battery):
+    """Whether the battery carries the load. The gauge's status is no help on
+    the Switch (the charger hides from it: "Unknown"), so its current
+    decides: anything going out, even with a charger too weak for the load."""
+    if not battery:
+        return False
+    return battery["status"] == "Discharging" \
+        or battery["discharge_ma"] > DISCHARGE_MA
+
+
 class Battery:  # pylint: disable=too-few-public-methods
     """The fuel gauge (max17050) and whether a charger feeds the console."""
 
@@ -494,7 +507,7 @@ class Daemon:
     def effective(self, battery):
         """(profile, caps) to apply now."""
         profile = chosen_profile(self.config)
-        on_battery = bool(battery and battery["status"] == "Discharging")
+        on_battery = discharging(battery)
         if on_battery:
             # A profile meant for the charger has a battery stand-in.
             profile = self.config.profile(profile).get("battery", profile)
@@ -512,7 +525,7 @@ class Daemon:
         if self.config.changed():
             self.reload()
         battery = self.battery.read()
-        on_battery = bool(battery and battery["status"] == "Discharging")
+        on_battery = discharging(battery)
         if on_battery:
             if self.guard.update(battery, now):
                 power_off(f"{battery['voltage_mv']} mV, "
@@ -667,7 +680,8 @@ def command_status(args, config, domains):
     if status.get("daemon") is False:
         print("daemon: not running (no battery guard)")
     if battery:
-        print(f"battery: {battery['capacity']}% {battery['status'].lower()}, "
+        source = "on battery" if discharging(battery) else "on the charger"
+        print(f"battery: {battery['capacity']}% {source}, "
               f"{battery['voltage_mv']} mV, {battery['discharge_ma']} mA out")
     guard = status.get("guard")
     if guard and guard["level"]:

@@ -125,7 +125,8 @@ check "the daemon publishes its status" wait_status '"source": "charger"'
 check "on the charger, max is applied" test "$(gpu_max)" = 1267200000
 check "status reads the daemon" grep -q '^profile: max' <(perf status)
 
-battery 'Discharging' 60 3900 -1500
+# The Switch's gauge says "Unknown": the current tells.
+battery 'Unknown' 60 3900 -1500
 check "on battery, max gives way to performance" wait_status '"applied_profile": "performance"'
 check "on battery, the GPU stops at 998.4" test "$(gpu_max)" = 998400000
 

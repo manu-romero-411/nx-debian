@@ -84,6 +84,10 @@ own go in `config/kernel/patches/`:
   chip has Broadcom's default MAC address; `config/overlay/mainline` sets the
   console's own one, which boot.scr writes to `/chosen/nvidia,wifi-mac`, from
   a udev rule (`nxd-wifi-mac`).
+- `0005-vali-touch-irq-pullup.patch`: on the Lite, a pull-up for the touch
+  screen interrupt (PX1), as L4T has. Without it the level-low interrupt
+  fired about 800 times a second, and its real-time handler thread stalled
+  input: the mouse stuttered and the built-in controls kept reconnecting.
 
 ### 2. Boot on the Lite (boots to XFCE)
 

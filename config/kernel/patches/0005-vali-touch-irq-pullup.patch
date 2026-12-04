@@ -1,0 +1,55 @@
+From f204cb61edd9f7151d2b8204b4da491803c27d2d Mon Sep 17 00:00:00 2001
+From: Manu <manu@localhost>
+Date: Fri, 4 Dec 2026 09:56:52 +0000
+Subject: [PATCH] arm64: dts: tegra210b01-vali: pull-up for the touch screen
+ interrupt
+
+PX1, the stmfts interrupt, is level low and the bootloader leaves it
+without a pull-up, so it fires about 800 times a second with nothing
+touching the screen. Its threaded handler, a real-time thread doing I2C
+reads, then takes a third of a core and stalls input. Pull it up as L4T
+does, in the pin controller's default state with the Wi-Fi pins.
+---
+ .../boot/dts/nvidia/tegra210b01-vali.dts      | 23 ++++++++++++++-----
+ 1 file changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+index e5b3559f7..367294c56 100644
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+@@ -205,15 +205,26 @@ TEGRA_GPIO(K, 7) GPIO_ACTIVE_HIGH /* NFC Reset */
+ 
+ 	pinmux@700008d4 {
+ 		/*
+-		 * The bootloader leaves the Wi-Fi pins tristated, so the
+-		 * WL_REG_ON hog (PH1) never reaches the BCM4356 and its PCIe
+-		 * link stays down. Drive them as L4T does, from the pin
+-		 * controller's own probe, before the PCIe controller.
++		 * Pins the bootloader leaves as they come out of reset, set
++		 * as L4T has them, from the pin controller's own probe:
++		 * - the Wi-Fi pins are tristated, so the WL_REG_ON hog (PH1)
++		 *   never reaches the BCM4356 and its PCIe link stays down;
++		 * - the touch screen interrupt (PX1, level low) has no
++		 *   pull-up, so it fires all the time.
+ 		 */
+ 		pinctrl-names = "default";
+-		pinctrl-0 = <&vali_wifi_default>;
++		pinctrl-0 = <&vali_default>;
++
++		vali_default: vali-default {
++			/* Touch screen interrupt, open drain */
++			touch_int_px1 {
++				nvidia,pins = "touch_int_px1";
++				nvidia,function = "rsvd0";
++				nvidia,pull = <TEGRA_PIN_PULL_UP>;
++				nvidia,tristate = <TEGRA_PIN_ENABLE>;
++				nvidia,enable-input = <TEGRA_PIN_ENABLE>;
++			};
+ 
+-		vali_wifi_default: vali-wifi-default {
+ 			/* Wi-Fi RF Disable, held low */
+ 			wifi_en_ph0 {
+ 				nvidia,pins = "wifi_en_ph0";
+-- 
+2.43.0
+

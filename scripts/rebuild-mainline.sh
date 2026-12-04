@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rebuild the mainline images from scratch on a developer machine.
 #
-# Waits for the kernel workflow of the current commit, downloads its
+# Waits for the kernel workflow of the last commit that changed the kernel
+# (its patches, config or build), downloads its
 # packages into debs/ (keeping the nxd-mesa package already there), wipes
 # the build output directory and builds the rootfs and the image in the
 # container.
@@ -18,7 +19,10 @@ cd "${root}"
 
 debs="${1:-debs}"
 output="${NXD_OUTPUT_DIR:-${root}/build_output}"
-commit="$(git rev-parse HEAD)"
+# The kernel workflow only runs for pushes that touch these paths: use the
+# last commit that did, not HEAD.
+commit="$(git log -1 --format=%H -- config/kernel scripts/build-kernel.sh \
+    .github/workflows/kernel.yml)"
 
 # gh runs into the API rate limit behind some VPNs without a token.
 if [[ -z "${GITHUB_TOKEN:-}" ]]; then

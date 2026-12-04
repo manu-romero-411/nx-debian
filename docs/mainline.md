@@ -88,6 +88,11 @@ own go in `config/kernel/patches/`:
   screen interrupt (PX1), as L4T has. Without it the level-low interrupt
   fired about 800 times a second, and its real-time handler thread stalled
   input: the mouse stuttered and the built-in controls kept reconnecting.
+- `0006-vali-wifi-lpo-clock.patch`: on the Lite, the BCM4356's 32 kHz sleep
+  clock (LPO), the PMC blink output on PY5, as L4T muxes it, claimed by the
+  Wi-Fi node as `lpo`. With no consumer the clock was gated as unused late in
+  boot, and the firmware died right after download ("firmware is dead"),
+  depending on whether `brcmfmac` won that race.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -130,7 +135,7 @@ Xorg's modesetting driver, then Retrobox.
 | Display panel (DSI) | tegra-drm, panel-nx-dsi | to check |
 | Touch screen | stmfts | to check |
 | Built-in controls | joycon-serdev | to check |
-| Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, no NVRAM, 5 GHz VHT80 |
+| Wi-Fi (BCM4356) | brcmfmac | works with `0004` and `0006`: Debian firmware, no NVRAM, 5 GHz VHT80 |
 | Bluetooth (BCM4356) | hci_bcm | to check |
 | Audio (RT5639) | tegra210 AHUB, rt5640 | to check |
 | Battery, charger | max17042, bq24190 | to check |

@@ -75,6 +75,9 @@ own go in `config/kernel/patches/`:
   VBUS Power" on Switchbrew) as an output, as Aula has. The bootloader
   leaves it tristated, so the 5V3 rail the PD chip sources OTG VBUS from
   (its `vbus-source` supply) never came up.
+- `0004-vali-wifi-pins.patch`: on the Lite, the Wi-Fi pins (PH0 RF disable,
+  PH1 `WL_REG_ON`, PH2 wake) configured as L4T has them. The bootloader
+  leaves them tristated, so the BCM4356 stayed off and its PCIe link down.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -117,7 +120,7 @@ Xorg's modesetting driver, then Retrobox.
 | Display panel (DSI) | tegra-drm, panel-nx-dsi | to check |
 | Touch screen | stmfts | to check |
 | Built-in controls | joycon-serdev | to check |
-| Wi-Fi, Bluetooth (BCM4356) | brcmfmac, hci_bcm | to check (Mariko fixes in 7.4) |
+| Wi-Fi, Bluetooth (BCM4356) | brcmfmac, hci_bcm | PCIe link down until `0004`; to check |
 | Audio (RT5639) | tegra210 AHUB, rt5640 | to check |
 | Battery, charger | max17042, bq24190 | to check |
 | Video decoding | NVDEC | to check |

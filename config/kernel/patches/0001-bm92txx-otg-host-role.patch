@@ -1,8 +1,8 @@
-From adb042e7f00e967600fcd419871b981a9dd4ecbb Mon Sep 17 00:00:00 2001
+From a47ffce7fdc81c26f68f813213d9b209a1a5e032 Mon Sep 17 00:00:00 2001
 From: nx-debian <nx-debian@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 20:10:55 +0000
-Subject: [PATCH] usb: typec: bm92txx: keep the host role while an OTG device
- is inserted
+Subject: [PATCH 1/3] usb: typec: bm92txx: keep the host role while an OTG
+ device is inserted
 
 On the Switch Lite the PD chip often reports an inserted OTG device
 without a plug alert, and the driver only sourced VBUS and took the
@@ -13,13 +13,13 @@ enumerated.
 Source VBUS and connect as host whenever the chip reports source mode
 with an OTG device inserted, and do not tear the port down on a pull
 or a forced check that still reports one. Log every VBUS change and
-disconnect with its caller, to trace what turns the port off.
+disconnect with its caller at debug level.
 ---
  drivers/usb/typec/bm92txx.c | 43 ++++++++++++++++++++++++++++++-------
  1 file changed, 35 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/usb/typec/bm92txx.c b/drivers/usb/typec/bm92txx.c
-index 9d7f6fdad..84d77aa81 100644
+index 9d7f6fdad..cc2fec613 100644
 --- a/drivers/usb/typec/bm92txx.c
 +++ b/drivers/usb/typec/bm92txx.c
 @@ -594,6 +594,14 @@ static inline bool bm92t_is_plugged(const short status1_data)
@@ -47,7 +47,7 @@ index 9d7f6fdad..84d77aa81 100644
  	if (info->vbus_reg != NULL) {
  		is_enabled = regulator_is_enabled(info->vbus_reg);
 +		if (enable != is_enabled)
-+			dev_info(&info->i2c_client->dev, "%s VBUS (%pS)\n",
++			dev_dbg(&info->i2c_client->dev, "%s VBUS (%pS)\n",
 +				 enable ? "Enabling" : "Disabling",
 +				 __builtin_return_address(0));
  		if (enable && !is_enabled)
@@ -57,9 +57,9 @@ index 9d7f6fdad..84d77aa81 100644
  static void bm92t_disconnect(struct bm92t_info *info, unsigned short status1_data)
  {
  	if (info->partner) {
-+		dev_info(&info->i2c_client->dev,
-+			 "Disconnect, Status1= 0x%04X (%pS)\n", status1_data,
-+			 __builtin_return_address(0));
++		dev_dbg(&info->i2c_client->dev,
++			"Disconnect, Status1= 0x%04X (%pS)\n", status1_data,
++			__builtin_return_address(0));
  		typec_unregister_partner(info->partner);
  		info->partner = NULL;
  	}

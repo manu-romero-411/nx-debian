@@ -1,4 +1,4 @@
-From 43bfdf21438ace1783df1c9048b50cd114c458b6 Mon Sep 17 00:00:00 2001
+From 3aa12d1d24a79dd52e843408f5efb32381706910 Mon Sep 17 00:00:00 2001
 From: nx-debian <nx-debian@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 22:02:26 +0000
 Subject: [PATCH 2/3] arm64: dts: tegra210b01-vali: pull-up for the bm92t

@@ -68,12 +68,10 @@ own go in `config/kernel/patches/`:
   not raise for an OTG adapter, so the port bounced between host and none
   every two seconds and nothing behind the adapter enumerated. It keeps VBUS
   and the host role while an OTG device is reported, and logs each VBUS
-  change and disconnect with its caller.
+  change and disconnect with its caller at debug level.
 - `0002-vali-bm92t-irq-pullup.patch`: on the Lite, a pull-up for the PD
   chip's interrupt line (PK4), as x1SteamOS has.
-- `0003-otg-path-logging.patch`: logs the PD chip and BQ24193 registers along
-  the OTG path. To drop once USB works.
-- `0004-vali-5v3-enable-pin.patch`: on the Lite, PX3 (`Vdd5V3En`, "OTG
+- `0003-vali-5v3-enable-pin.patch`: on the Lite, PX3 (`Vdd5V3En`, "OTG
   VBUS Power" on Switchbrew) as an output, as Aula has. The bootloader
   leaves it tristated, so the 5V3 rail the PD chip sources OTG VBUS from
   (its `vbus-source` supply) never came up.
@@ -89,8 +87,11 @@ driver kept dropping the host role (the patch above). With both fixed, OTG
 host still fails: the BQ24193 boost sources VBUS (REG08 in OTG mode, no
 fault), but within a second the PD chip reports every register cleared and
 a pull, then detects the device again, in a loop. The PD chip never
-reported VBUS at vSafe5V: the 5V3 enable pin was tristated (`0004` above).
-Keeping the XHCI out of runtime PM made no difference.
+reported VBUS at vSafe5V: the 5V3 enable pin was tristated (`0003` above).
+Keeping the XHCI out of runtime PM made no difference. With the pin
+driven, OTG host works (a keyboard behind an adapter) and so does charging.
+Against another dual-role port (a laptop), either side may end up as the
+source, as on L4T: the driver has no sink preference (Try.SNK).
 
 
 - The variant installs the kernel package and `nxd-mesa` (`--debs`); Debian's

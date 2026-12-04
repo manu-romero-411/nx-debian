@@ -1,0 +1,26 @@
+#!/bin/sh
+# Give the Wi-Fi interface the console's own MAC address.
+#
+# Without an NVRAM file the BCM4356 comes up with Broadcom's default address
+# (00:90:4c:16:70:01), the same on every console. Hekate hands the real one to
+# U-Boot, and boot.scr writes it to /chosen/nvidia,wifi-mac in the device
+# tree. Run by udev when the interface appears, before NetworkManager takes it.
+#
+# Usage: nxd-wifi-mac IFACE
+
+set -eu
+
+iface="${1:?usage: nxd-wifi-mac IFACE}"
+prop=/proc/device-tree/chosen/nvidia,wifi-mac
+
+[ -r "${prop}" ] || exit 0
+mac="$(tr -d '\000' < "${prop}" | tr 'A-F' 'a-f')"
+
+case "${mac}" in
+    00:00:00:00:00:00 | 00:90:4c:*) exit 0 ;;
+    [0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
+    *) exit 0 ;;
+esac
+
+ip link set dev "${iface}" down
+ip link set dev "${iface}" address "${mac}"

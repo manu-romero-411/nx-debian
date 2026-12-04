@@ -80,7 +80,10 @@ own go in `config/kernel/patches/`:
   leaves them tristated, so the BCM4356 stayed off and its PCIe link down.
   With them, `brcmfmac` runs Debian's `brcmfmac4356-pcie.bin` without an
   NVRAM file. L4T's `nvidia-l4t-firmware` is no help: its `nvram.txt` and
-  `fw_bcmdhd.bin` are for the Jetson's BCM4354 over SDIO.
+  `fw_bcmdhd.bin` are for the Jetson's BCM4354 over SDIO. Without NVRAM the
+  chip has Broadcom's default MAC address; `config/overlay/mainline` sets the
+  console's own one, which boot.scr writes to `/chosen/nvidia,wifi-mac`, from
+  a udev rule (`nxd-wifi-mac`).
 
 ### 2. Boot on the Lite (boots to XFCE)
 

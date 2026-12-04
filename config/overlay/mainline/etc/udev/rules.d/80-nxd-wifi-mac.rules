@@ -1,0 +1,3 @@
+# The console's own MAC address for the BCM4356, from the device tree
+# (see /usr/local/sbin/nxd-wifi-mac).
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlan*", DRIVERS=="brcmfmac", RUN+="/usr/local/sbin/nxd-wifi-mac $name"

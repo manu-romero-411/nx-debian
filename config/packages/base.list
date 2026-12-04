@@ -19,6 +19,7 @@ openssh-server
 
 # Network and Bluetooth
 network-manager
+iproute2
 wpasupplicant
 iw
 rfkill

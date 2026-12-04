@@ -78,6 +78,9 @@ own go in `config/kernel/patches/`:
 - `0004-vali-wifi-pins.patch`: on the Lite, the Wi-Fi pins (PH0 RF disable,
   PH1 `WL_REG_ON`, PH2 wake) configured as L4T has them. The bootloader
   leaves them tristated, so the BCM4356 stayed off and its PCIe link down.
+  With them, `brcmfmac` runs Debian's `brcmfmac4356-pcie.bin` without an
+  NVRAM file. L4T's `nvidia-l4t-firmware` is no help: its `nvram.txt` and
+  `fw_bcmdhd.bin` are for the Jetson's BCM4354 over SDIO.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -120,7 +123,8 @@ Xorg's modesetting driver, then Retrobox.
 | Display panel (DSI) | tegra-drm, panel-nx-dsi | to check |
 | Touch screen | stmfts | to check |
 | Built-in controls | joycon-serdev | to check |
-| Wi-Fi, Bluetooth (BCM4356) | brcmfmac, hci_bcm | PCIe link down until `0004`; to check |
+| Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, no NVRAM, 5 GHz VHT80 |
+| Bluetooth (BCM4356) | hci_bcm | to check |
 | Audio (RT5639) | tegra210 AHUB, rt5640 | to check |
 | Battery, charger | max17042, bq24190 | to check |
 | Video decoding | NVDEC | to check |

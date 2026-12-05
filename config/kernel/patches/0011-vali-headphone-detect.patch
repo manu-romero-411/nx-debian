@@ -1,0 +1,66 @@
+From dbce1ff19d852bbe8a962f82c4227a7eac4db835 Mon Sep 17 00:00:00 2001
+From: Manu Romero <manu@nx-debian>
+Date: Sat, 5 Dec 2026 19:13:45 +0000
+Subject: [PATCH 2/2] arm64: dts: tegra210b01-vali: headphone jack detect on
+ PV6
+
+On the Lite the headphone jack switch is on PV6 (touch_rst_pv6), high
+with nothing in and low with a plug, as L4T has it ("Audio Codec
+Headphone Detect"). The bootloader leaves the pad pulled down, and
+nothing reads it, so the jack was never seen.
+
+Set the pad as L4T does and hand PV6 to the sound card as the jack
+detect GPIO. It is described active high since the RT5639 driver
+inverts the jack status by default.
+---
+ .../boot/dts/nvidia/tegra210b01-vali.dts      | 20 ++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+index de3a8a743..9740433a9 100644
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+@@ -24,6 +24,14 @@ spi@7000da00 {
+ 		status = "disabled"; /* Disabled for Vali since Sio uses it */
+ 	};
+ 
++	sound {
++		/*
++		 * The jack switch is on PV6, as in L4T, not on the codec's
++		 * JD1. Active high: the RT5639 driver inverts it.
++		 */
++		nvidia,hp-det-gpios = <&gpio TEGRA_GPIO(V, 6) GPIO_ACTIVE_HIGH>;
++	};
++
+ 	/* Right Joycon */
+ 	serial@70006040 {
+ 		status = "disabled";
+@@ -213,7 +221,8 @@ pinmux@700008d4 {
+ 		 *   pull-up, so it fires all the time;
+ 		 * - the codec power enable (PZ4) and the I2S1 and MCLK pins
+ 		 *   are tristated, so the RT5639 never powers up and reads
+-		 *   back ID 0.
++		 *   back ID 0;
++		 * - the headphone detect (PV6) is pulled down.
+ 		 */
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&vali_default>;
+@@ -255,6 +264,15 @@ wifi_wake_ap_ph2 {
+ 				nvidia,enable-input = <TEGRA_PIN_ENABLE>;
+ 			};
+ 
++			/* Headphone detect, low with a plug in */
++			touch_rst_pv6 {
++				nvidia,pins = "touch_rst_pv6";
++				nvidia,function = "rsvd0";
++				nvidia,pull = <TEGRA_PIN_PULL_NONE>;
++				nvidia,tristate = <TEGRA_PIN_ENABLE>;
++				nvidia,enable-input = <TEGRA_PIN_ENABLE>;
++			};
++
+ 			/* Audio codec (RT5639) LDO1 enable, held high by the driver */
+ 			pz4 {
+ 				nvidia,pins = "pz4";
+-- 
+2.43.0
+

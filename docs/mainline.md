@@ -101,8 +101,7 @@ own go in `config/kernel/patches/`:
   sound card from probing. The UCM profile for the card (driver
   `tegra-ape`) is in `config/overlay/mainline/usr/share/alsa/ucm2`: it routes
   ADMAIF1 to I2S1 and has Speaker, Headphones and Headset devices. The
-  machine driver gives the codec no jack, so headphones are not detected and
-  the output is picked by hand.
+  jack is detected with `0010` and `0011`.
 - `0008-nouveau-tegra-l2-cache.patch`: nouveau maps all system memory
   volatile, so the GM20B's L2 cached nothing: with no VRAM, every shader
   access went to DRAM. The patch caches the buffers that are not coherent
@@ -117,6 +116,16 @@ own go in `config/kernel/patches/`:
   reinitialized it, disabling it first: the CPU running the resume lost its
   clock and the console hung, past every watchdog. A DFLL that still runs is
   now left alone; only a lost context (after SC7) is reinitialized.
+- `0010-tegra-audio-graph-headset-jack.patch`: the Tegra audio graph card
+  never handed its codec a jack, so jack detection was never set up. The
+  card now gives the codec a headset jack, with the SoC GPIO of
+  `nvidia,hp-det-gpios` (the L4T name) as the plug detect where there is
+  one: "Headphone Jack" and "Headset Mic Jack" let the UCM profile switch
+  between speaker and headphones, the codec tells a headset from
+  headphones, and the headset button is play/pause.
+- `0011-vali-headphone-detect.patch`: on the Lite the jack switch is on
+  PV6, as in L4T, not on the codec; the bootloader left the pad pulled
+  down. The pad is set as L4T has it and PV6 named as the jack detect.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -243,7 +252,7 @@ the 2017 one). The service picks up a change within two seconds.
 | Built-in controls | joycon-serdev | to check |
 | Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, Switchroot NVRAM |
 | Bluetooth (BCM4356) | hci_bcm | to check |
-| Audio (RT5639) | tegra210 AHUB, rt5640 | works with `0007` and the UCM profile; no jack detection |
+| Audio (RT5639) | tegra210 AHUB, rt5640 | works with `0007`, `0010`, `0011` and the UCM profile, jack detected |
 | Battery, charger | max17042, bq24190 | works: read by `nxd-perf` |
 | Video decoding | NVDEC | to check |
 | Fan, thermal | pwm-fan, soctherm | to check |

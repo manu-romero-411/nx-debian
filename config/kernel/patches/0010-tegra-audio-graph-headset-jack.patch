@@ -1,0 +1,147 @@
+From 2d360e0948f4671d4347626696d6b4f7e480b056 Mon Sep 17 00:00:00 2001
+From: Manu Romero <manu@nx-debian>
+Date: Sat, 5 Dec 2026 18:20:24 +0000
+Subject: [PATCH 1/2] ASoC: tegra: audio-graph: give the codec a headset jack
+
+The Tegra audio graph card never hands a jack to its codec, so codecs
+that detect the jack themselves, such as the RT5639 of the Nintendo
+Switch, report nothing and user space has no jack controls: the output
+is picked by hand.
+
+On late probe, give the first component with a set_jack callback a
+headset jack with Headphone and Headset Mic pins, the button mapped to
+play/pause. Where the jack switch is wired to a SoC GPIO, named by
+nvidia,hp-det-gpios as in L4T, an RT5639/RT5640 is handed that GPIO to
+detect the plug, and still tells a headset from headphones itself.
+User space then sees "Headphone Jack" and "Headset Mic Jack". Cards
+without such a codec are left as they are.
+---
+ sound/soc/tegra/tegra_audio_graph_card.c | 84 ++++++++++++++++++++++++
+ 1 file changed, 84 insertions(+)
+
+diff --git a/sound/soc/tegra/tegra_audio_graph_card.c b/sound/soc/tegra/tegra_audio_graph_card.c
+index b93a61db9..728bc46d2 100644
+--- a/sound/soc/tegra/tegra_audio_graph_card.c
++++ b/sound/soc/tegra/tegra_audio_graph_card.c
+@@ -3,13 +3,20 @@
+ //
+ // tegra_audio_graph_card.c - Audio Graph based Tegra Machine Driver
+ 
++#include <linux/gpio/consumer.h>
++#include <linux/input.h>
+ #include <linux/math64.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <sound/graph_card.h>
++#include <sound/jack.h>
+ #include <sound/pcm_params.h>
+ #include <sound/soc-dai.h>
++#include <sound/soc-dapm.h>
++#include <sound/soc-jack.h>
++
++#include "../codecs/rt5640.h"
+ 
+ #define MAX_PLLA_OUT0_DIV 128
+ 
+@@ -34,6 +41,7 @@ enum srate_type {
+ 
+ struct tegra_audio_priv {
+ 	struct simple_util_priv simple;
++	struct snd_soc_jack jack;
+ 	struct clk *clk_plla_out0;
+ 	struct clk *clk_plla;
+ };
+@@ -193,6 +201,81 @@ static int tegra_audio_graph_card_probe(struct snd_soc_card *card)
+ 	return ret;
+ }
+ 
++static const struct snd_soc_dapm_widget tegra_audio_graph_jack_widgets[] = {
++	SND_SOC_DAPM_HP("Headphone", NULL),
++	SND_SOC_DAPM_MIC("Headset Mic", NULL),
++};
++
++static struct snd_soc_jack_pin tegra_audio_graph_jack_pins[] = {
++	{ .pin = "Headphone", .mask = SND_JACK_HEADPHONE },
++	{ .pin = "Headset Mic", .mask = SND_JACK_MICROPHONE },
++};
++
++/*
++ * A codec that detects the jack itself (set_jack) gets a headset jack, so
++ * that user space sees "Headphone Jack" and "Headset Mic Jack" controls.
++ * The first component that takes it is the one; cards without such a
++ * codec are left as they are. Where the jack switch is wired to a SoC GPIO
++ * (nvidia,hp-det-gpios, as in L4T) an RT5639/RT5640 is handed it, and still
++ * tells a headset from headphones itself.
++ */
++static int tegra_audio_graph_card_late_probe(struct snd_soc_card *card)
++{
++	struct simple_util_priv *simple = snd_soc_card_get_drvdata(card);
++	struct tegra_audio_priv *priv = simple_to_tegra_priv(simple);
++	struct rt5640_set_jack_data rt5640_data = {};
++	struct snd_soc_component *component;
++	struct gpio_desc *hp_det;
++	void *jack_data;
++	int ret;
++
++	hp_det = devm_gpiod_get_optional(card->dev, "nvidia,hp-det", GPIOD_IN);
++	if (IS_ERR(hp_det))
++		return dev_err_probe(card->dev, PTR_ERR(hp_det),
++				     "can't get the headphone detect GPIO\n");
++
++	for_each_card_components(card, component) {
++		if (!component->driver->set_jack)
++			continue;
++
++		jack_data = NULL;
++		if (hp_det &&
++		    (of_device_is_compatible(component->dev->of_node, "realtek,rt5639") ||
++		     of_device_is_compatible(component->dev->of_node, "realtek,rt5640"))) {
++			rt5640_data.jd_gpio = hp_det;
++			jack_data = &rt5640_data;
++		}
++
++		ret = snd_soc_dapm_new_controls(snd_soc_card_to_dapm(card),
++						tegra_audio_graph_jack_widgets,
++						ARRAY_SIZE(tegra_audio_graph_jack_widgets));
++		if (ret)
++			return ret;
++
++		ret = snd_soc_card_jack_new_pins(card, "Headset",
++						 SND_JACK_HEADSET | SND_JACK_BTN_0,
++						 &priv->jack,
++						 tegra_audio_graph_jack_pins,
++						 ARRAY_SIZE(tegra_audio_graph_jack_pins));
++		if (ret)
++			return dev_err_probe(card->dev, ret,
++					     "can't create the headset jack\n");
++
++		snd_jack_set_key(priv->jack.jack, SND_JACK_BTN_0, KEY_PLAYPAUSE);
++
++		ret = snd_soc_component_set_jack(component, &priv->jack, jack_data);
++		if (ret)
++			return dev_err_probe(card->dev, ret,
++					     "%s takes no jack\n", component->name);
++
++		dev_info(card->dev, "headset jack on %s%s\n", component->name,
++			 jack_data ? ", detected by GPIO" : "");
++		return 0;
++	}
++
++	return 0;
++}
++
+ static int tegra_audio_graph_probe(struct platform_device *pdev)
+ {
+ 	struct tegra_audio_priv *priv;
+@@ -207,6 +290,7 @@ static int tegra_audio_graph_probe(struct platform_device *pdev)
+ 	card->driver_name = "tegra-ape";
+ 
+ 	card->probe = tegra_audio_graph_card_probe;
++	card->late_probe = tegra_audio_graph_card_late_probe;
+ 
+ 	/* audio_graph_parse_of() depends on below */
+ 	card->component_chaining = 1;
+-- 
+2.43.0
+

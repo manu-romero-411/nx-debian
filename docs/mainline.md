@@ -112,6 +112,11 @@ own go in `config/kernel/patches/`:
   stay volatile. Flycast with per-pixel sorting went from under 1 fps to the
   30 of Shenmue. `nouveau.tegra_l2=0` on the command line turns it off; a
   first try that flushed the L2 from the GPU's command stream hung it.
+- `0009-tegra-dfll-keep-running-on-resume.patch`: on Tegra210 nothing
+  takes the CPU off the DFLL before a suspend, yet the DFLL resume callback
+  reinitialized it, disabling it first: the CPU running the resume lost its
+  clock and the console hung, past every watchdog. A DFLL that still runs is
+  now left alone; only a lost context (after SC7) is reinitialized.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -242,13 +247,35 @@ the 2017 one). The service picks up a change within two seconds.
 | Battery, charger | max17042, bq24190 | works: read by `nxd-perf` |
 | Video decoding | NVDEC | to check |
 | Fan, thermal | pwm-fan, soctherm | to check |
-| Suspend | | does not resume: the console hangs after `PM: suspend entry (deep)` |
+| Suspend | | suspend to idle works with `0009`; Wi-Fi unloaded around it; no deep sleep |
 | Home button LED (Lite) | none | not wired up, see below |
 
 What is lost for good: nvpmodel and its indicator (the kernel drives the
 clocks) and the kernel patches of `patches/kernel/` (they are for 4.9). The
 L4T multimedia packages go too: hardware video decoding (Moonlight) is to be
 found again on the new kernel.
+
+#### Suspend
+
+`systemctl suspend` suspends to idle (`MemorySleepMode=s2idle` in
+`/etc/systemd/sleep.conf.d/nxd-sleep.conf`): the devices suspend and the
+CPUs idle, but the SoC stays powered, so it drains more than the Switch's
+own sleep. The power button wakes it. Deep sleep (SC7) is not there: the
+kernel would need the Tegra210 suspend support that never reached mainline
+(clocks, pinmux, the EMC retrained on wake) and the firmware path hekate
+sets up for L4T.
+
+brcmfmac hangs in its suspend callback (`wiphy_suspend`), so
+`/usr/lib/systemd/system-sleep/nxd-wifi` unloads it before a suspend and
+loads it again after; NetworkManager reconnects.
+
+To find a driver that hangs a suspend: `echo devices >
+/sys/power/pm_test` makes `echo mem > /sys/power/state` suspend every
+device and resume them 5 s later without sleeping; with `pm_async` at 0,
+`pm_print_times` at 1, the console not suspended
+(`/sys/module/printk/parameters/console_suspend` at N) and the text
+console in front, the last `calling` line on the screen names the
+driver.
 
 #### The Home button LED
 

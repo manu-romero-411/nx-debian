@@ -1,0 +1,45 @@
+From 5fa1eef688a2e704139089a28fac65ac2f111593 Mon Sep 17 00:00:00 2001
+From: Manu Romero <manu@nx-debian>
+Date: Sat, 5 Dec 2026 17:41:35 +0000
+Subject: [PATCH] clk: tegra: dfll: keep a running DFLL on resume
+
+On Tegra210 nothing takes the CPU off the DFLL before a system suspend:
+the cpufreq and DFLL suspend callbacks return at once. The DFLL resume
+callback still reinitializes the block, and the first thing it does is
+disable it, which stops the clock of the CPU running the resume. With
+no power loss (suspend to idle, or the pm_test levels) the console hangs
+in tegra_dfll_resume, past every watchdog.
+
+When the DFLL still runs in the mode the driver left it in, its context
+survived: leave it alone. A lost context, after SC7, is reinitialized
+as before.
+---
+ drivers/clk/tegra/clk-dfll.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/clk/tegra/clk-dfll.c b/drivers/clk/tegra/clk-dfll.c
+index 7205f5ce7..57c84553d 100644
+--- a/drivers/clk/tegra/clk-dfll.c
++++ b/drivers/clk/tegra/clk-dfll.c
+@@ -1848,6 +1848,18 @@ int tegra_dfll_resume(struct device *dev)
+ 
+ 	pm_runtime_get_sync(td->dev);
+ 
++	/*
++	 * Without a power loss (suspend to idle, or a suspend test) the DFLL
++	 * keeps running and may still be the CPU clock: reinitializing it
++	 * would stop the CPU. Only a lost context needs the reinit.
++	 */
++	if (td->mode != DFLL_DISABLED &&
++	    (dfll_readl(td, DFLL_CTRL) & DFLL_CTRL_MODE_MASK) == td->mode - 1) {
++		dev_dbg(dev, "context kept, still running\n");
++		pm_runtime_put_sync(td->dev);
++		return 0;
++	}
++
+ 	dfll_set_mode(td, DFLL_DISABLED);
+ 	dfll_set_default_params(td);
+ 
+-- 
+2.43.0
+

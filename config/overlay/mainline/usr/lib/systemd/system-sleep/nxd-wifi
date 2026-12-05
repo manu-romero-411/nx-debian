@@ -1,0 +1,23 @@
+#!/bin/sh
+# brcmfmac hangs the console in its suspend callback (wiphy_suspend, over
+# PCIe), so the Wi-Fi driver is unloaded before a suspend and loaded again
+# after it. NetworkManager reconnects on its own.
+STATE=/run/nxd-wifi-unloaded
+
+case "$1/$2" in
+    pre/*)
+        rm -f "${STATE}"
+        if [ -d /sys/module/brcmfmac ]; then
+            modprobe -r brcmfmac_wcc brcmfmac 2> /dev/null \
+                || modprobe -r brcmfmac
+            touch "${STATE}"
+        fi
+        ;;
+    post/*)
+        if [ -e "${STATE}" ]; then
+            rm -f "${STATE}"
+            modprobe brcmfmac
+        fi
+        ;;
+esac
+exit 0

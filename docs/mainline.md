@@ -144,13 +144,17 @@ opens the root menu: a terminal, nmtui for the network, logout, reboot and
 power off. The panel is turned with `wlr-randr --transform 90`
 (`/etc/xdg/labwc/autostart`); touch follows it.
 
-labwc displays through tegra-drm (`WLR_DRM_DEVICES`), while applications
-render on the GM20B directly (`DRI_PRIME=platform-57000000_gpu`) with zink on
+labwc displays through tegra-drm (`WLR_DRM_DEVICES`) but renders on the
+GM20B's render node (`WLR_RENDER_DRM_DEVICE`), and applications render there
+too (`DRI_PRIME=platform-57000000_gpu`) with zink on
 NVK. A driconf file picks zink for every nouveau device
 (`/opt/nxd-mesa/share/drirc.d/50-nxd-nouveau-zink.conf`): `NOUVEAU_USE_ZINK`
 would not do it, as Mesa's loader only reads it for NVIDIA GPUs on PCI, and
-`MESA_LOADER_DRIVER_OVERRIDE` would reach labwc's own GBM device too. The
-panel's device keeps the tegra driver. GL through Mesa's tegra wrapper draws GTK 4 and
+`MESA_LOADER_DRIVER_OVERRIDE` would reach labwc's own GBM device too. Through
+the panel's device, labwc would composite with nouveau GL, whose old
+submission ioctl waits on NVK fences from the CPU while holding the shared
+buffer's reservation; every submit of an NVK client then blocks behind it
+(Flycast with per-pixel sorting ran at under 1 fps). GL through Mesa's tegra wrapper draws GTK 4 and
 Firefox with missing widgets, on nouveau and on zink alike, and the wrapper
 on zink crashes Firefox (SIGBUS in `zink_set_sampler_views`). Vulkan clients
 are fine either way. With the session's environment, glmark2 and the WebGL

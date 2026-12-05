@@ -91,6 +91,7 @@ check "the labwc menu opens nmtui" grep -q 'command="foot nmtui"' "${LABWC_OVERL
 check_not "mainline has no Xorg config" test -e "${LABWC_OVERLAY}/etc/X11"
 check_not "the build copies nothing but temporary files with the builder's uid" grep -qE 'copy-in [^" ]+ /([^t]|")' "${NXD_ROOT}/scripts/build-rootfs.sh"
 check "overlays go in owned by root" grep -q -- '--owner=0 --group=0 --numeric-owner --mode=go-w' "${NXD_ROOT}/scripts/build-rootfs.sh"
+check "labwc renders on the nouveau render node" grep -q '^export WLR_RENDER_DRM_DEVICE=/dev/dri/by-path/platform-57000000.gpu-render$' "${LABWC_OVERLAY}/usr/local/bin/nxd-labwc"
 UCM_DIR="${LABWC_OVERLAY}/usr/share/alsa/ucm2"
 check "the tegra-ape card has a UCM profile" grep -q 'File "/Tegra/nintendo-switch/HiFi.conf"' "${UCM_DIR}/conf.d/tegra-ape/tegra-ape.conf"
 check "the UCM profile routes ADMAIF1 to I2S1" grep -q "cset \"name='I2S1 Mux' ADMAIF1\"" "${UCM_DIR}/Tegra/nintendo-switch/HiFi.conf"

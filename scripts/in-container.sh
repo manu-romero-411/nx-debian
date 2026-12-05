@@ -27,6 +27,21 @@ if [[ -z "${ENGINE}" ]]; then
 fi
 [[ -n "${ENGINE}" ]] || die "neither podman nor docker found (set NXD_CONTAINER_ENGINE)"
 
+# On a host that is not arm64, building a rootfs runs arm64 binaries through
+# qemu. binfmt_misc belongs to the host kernel: the handler has to be
+# registered there, with the F flag so the container can use it.
+case "${1:-}:$(uname -m)" in
+    *:aarch64 | *:arm64) ;;
+    rootfs:* | build:*)
+        handler=/proc/sys/fs/binfmt_misc/qemu-aarch64
+        [[ -f "${handler}" ]] ||
+            die "the host cannot run arm64 binaries: install qemu-user-binfmt (Debian) or qemu-user-static-aarch64 (Fedora)"
+        grep -q '^flags:.*F' "${handler}" ||
+            warn "the qemu-aarch64 handler has no F flag: the container may not be able to use it"
+        ;;
+    *) ;;
+esac
+
 if ! "${ENGINE}" image inspect "${IMAGE}" > /dev/null 2>&1; then
     log "building the ${IMAGE} image..."
     "${ENGINE}" build -t "${IMAGE}" -f "${NXD_ROOT}/docker/Containerfile" "${NXD_ROOT}/docker"

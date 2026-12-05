@@ -307,7 +307,8 @@ another repository, and is applied by the build:
 
 - `config/overlay/common/` and `config/overlay/<variant>/`: files copied into
   the image as they are (`/etc/hostname`, the Openbox autostart, the lightdm
-  and Retrobox configuration...);
+  and Retrobox configuration...), owned by root and without group or other
+  write, whoever builds;
 - `config/hooks/*.sh`: scripts run inside the image for every variant, in name
   order; `config/hooks/<variant>/*.sh` run after those, for that variant only;
 - `config/packages/*.list`, `config/variants/*.conf`: what is installed, what

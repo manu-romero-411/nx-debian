@@ -309,6 +309,25 @@ add_hooks() {
     done
 }
 
+# copy_in_root SRC DESTDIR: copy SRC (a file or a tree) into DESTDIR of the
+# rootfs, owned by root and without group or other write. copy-in keeps the
+# numeric owner of the build tree, which put the builder's uid (1000, the
+# console user) on system files such as the root-run nxd-perf.
+ROOT_TARS=0
+copy_in_root() {
+    local src="$1" dest="${2#/}" tarball
+    local -a transform=()
+    ROOT_TARS=$((ROOT_TARS + 1))
+    # Named after where it goes, so a dry run shows it.
+    tarball="${dest//\//_}"
+    tarball="${STAGE}/nxd-root-${ROOT_TARS}-${tarball:+${tarball}-}$(basename "${src}").tar"
+    [[ -n "${dest}" ]] && transform=(--transform "flags=rh;s|^|${dest}/|")
+    tar --create --file "${tarball}" --directory "$(dirname "${src}")" \
+        --owner=0 --group=0 --numeric-owner --mode=go-w "${transform[@]}" \
+        -- "$(basename "${src}")"
+    CMD+=(--customize-hook="tar-in ${tarball} /")
+}
+
 # Two phases. mmdebstrap only bootstraps Debian (minbase plus apt and the certificates
 # needed for https). The L4T repository is then added and everything is
 # installed by apt *inside* the rootfs: the same apt, with the same pins, as
@@ -329,14 +348,12 @@ CMD=(
     --customize-hook='mkdir -p "$1/etc/apt/keyrings" "$1/etc/apt/preferences.d" "$1/etc/apt/sources.list.d"'
 )
 if [[ "${USE_L4T}" -eq 1 ]]; then
-    CMD+=(
-        --customize-hook="copy-in ${STAGE}/${KEY_NAME} /etc/apt/keyrings"
-        --customize-hook="copy-in ${STAGE}/10-nxd-l4t.pref /etc/apt/preferences.d"
-        --customize-hook="copy-in ${STAGE}/nxd-l4t.sources /etc/apt/sources.list.d"
-    )
+    copy_in_root "${STAGE}/${KEY_NAME}" /etc/apt/keyrings
+    copy_in_root "${STAGE}/10-nxd-l4t.pref" /etc/apt/preferences.d
+    copy_in_root "${STAGE}/nxd-l4t.sources" /etc/apt/sources.list.d
 fi
 if [[ -s "${STAGE}/nxd-compat.sources" ]]; then
-    CMD+=(--customize-hook="copy-in ${STAGE}/nxd-compat.sources /etc/apt/sources.list.d")
+    copy_in_root "${STAGE}/nxd-compat.sources" /etc/apt/sources.list.d
 fi
 if [[ -s "${STAGE}/nxd-excludes" ]]; then
     # The bootstrap (apt and the essential set) goes in before any hook can
@@ -345,7 +362,7 @@ if [[ -s "${STAGE}/nxd-excludes" ]]; then
     while IFS= read -r line; do
         [[ "${line}" == path-* ]] && CMD+=("--dpkgopt=${line}")
     done < "${STAGE}/nxd-excludes"
-    CMD+=(--customize-hook="copy-in ${STAGE}/nxd-excludes /etc/dpkg/dpkg.cfg.d")
+    copy_in_root "${STAGE}/nxd-excludes" /etc/dpkg/dpkg.cfg.d
 fi
 # shellcheck disable=SC2016
 CMD+=(
@@ -359,15 +376,15 @@ CMD+=(
     --customize-hook='rm -f "$1/tmp/nxd-packages"'
 )
 # Static files of the repository (hostname, fstab...): config/overlay/common,
-# then config/overlay/<variant>, each top-level entry copied into /.
+# then config/overlay/<variant>, each top-level entry copied into / as root.
 for overlay in "${NXD_CONFIG_DIR}/overlay/common" "${NXD_CONFIG_DIR}/overlay/${VARIANT}"; do
     [[ -d "${overlay}" ]] || continue
     for entry in "${overlay}"/*; do
-        [[ -e "${entry}" ]] && CMD+=(--customize-hook="copy-in ${entry} /")
+        [[ -e "${entry}" ]] && copy_in_root "${entry}" /
     done
 done
 if [[ -d "${STAGE}/nxd-firmware/usr" ]]; then
-    CMD+=(--customize-hook="copy-in ${STAGE}/nxd-firmware/usr /")
+    copy_in_root "${STAGE}/nxd-firmware/usr" /
 fi
 if [[ "${HAVE_DEBS}" -eq 1 ]]; then
     # shellcheck disable=SC2016

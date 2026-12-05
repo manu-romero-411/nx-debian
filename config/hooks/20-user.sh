@@ -13,7 +13,14 @@ hash="$(sed -n 2p "${spec}")"
 session="$(sed -n 3p "${spec}")"
 rm -f "${spec}"
 
-useradd --create-home --uid 1000 --user-group --shell /bin/bash "${name}"
+# The user's own group, unless a package made one of that name already
+# (retrobox-system-settings' postinst makes the system group retrobox, the
+# name of the Retrobox image's user): then that one is its group.
+if getent group "${name}" > /dev/null; then
+    useradd --create-home --uid 1000 --gid "${name}" --shell /bin/bash "${name}"
+else
+    useradd --create-home --uid 1000 --user-group --shell /bin/bash "${name}"
+fi
 # No hash: the account stays locked for password logins (autologin still works).
 if [ -n "${hash}" ]; then
     usermod --password "${hash}" "${name}"

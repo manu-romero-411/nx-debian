@@ -102,9 +102,11 @@ fake_console "${ROOT}" "nintendo,hoag" "${LITE_CPU}" "${LITE_GPU}" "${LITE_EMC}"
 
 check "the Lite is told apart" grep -qx 'model: hoag' <(perf info)
 check "info lists the GPU steps" grep -q '^gpu: 76.8 .* 1267.2$' <(perf info)
-check "the Lite defaults to balanced" grep -qx 'balanced' <(perf get)
-check "balanced is 1785 / 921.6 / 2133" \
-    grep -q '^\* balanced  *cpu   1785  gpu  921.6  emc   2133 ' <(perf list)
+check "the Lite defaults to stock" grep -qx 'stock' <(perf get)
+check "stock is 1581 / 768 / 1600" \
+    grep -q '^\* stock  *cpu   1581  gpu    768  emc   1600 ' <(perf list)
+check "gobrrr is 1785 / 921.6 / 2133" \
+    grep -q '^  gobrrr  *cpu   1785  gpu  921.6  emc   2133 ' <(perf list)
 check "list --json is JSON" python3 -c 'import json, sys; json.load(sys.stdin)' < <(perf list --json)
 check "max falls back to performance on battery" grep -q '^  max .*(battery: performance)' <(perf list)
 check_not "an unknown profile is refused" perf set turbo
@@ -116,6 +118,26 @@ check "without the daemon, set applies the GPU cap" test "$(gpu_max)" = 12672000
 perf set docked 2> /dev/null
 check "a lower profile lowers the GPU" test "$(gpu_max)" = 768000000
 check "the memory cap follows" test "$(emc_max)" = 1600000000
+
+# The interconnect requests hold the memory at 2133: the kernel refuses a
+# lower maximum (ERANGE), and the cap is held at the lowest step it takes.
+check "a refused memory cap is held, not an error" env NXD_PERF_ROOT="${ROOT}" python3 - "${PERF}" << 'PY'
+import errno, importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("nxd_perf", sys.argv[1])
+spec = importlib.util.spec_from_loader("nxd_perf", loader)
+perf = importlib.util.module_from_spec(spec)
+loader.exec_module(perf)
+real = perf.write_text
+def write_text(path, value):
+    if path.endswith("/max_rate") and int(value) < 2133000000:
+        raise OSError(errno.ERANGE, "Numerical result out of range")
+    real(path, value)
+perf.write_text = write_text
+perf.log = lambda message: None
+emc = perf.EmcDomain(perf.EMC_DEBUGFS)
+applied = perf.apply_caps({"emc": (204000000, 1600000000)}, {"emc": emc}, {})
+assert "emc" not in applied and emc.held == 2133000000, (applied, emc.held)
+PY
 
 # The daemon: on the charger, then on battery, then a battery that sags.
 perf set max 2> /dev/null
@@ -149,10 +171,10 @@ check "an empty battery powers off" \
     bash -c "for _ in \$(seq 30); do grep -q 'powering off' '${tmp}/daemon.log' && exit 0; sleep 0.1; done; exit 1"
 
 battery 'Charging' 50 4000 1000
-perf set balanced 2> /dev/null
-check "the daemon takes a new profile" wait_status '"applied_profile": "balanced"'
+perf set gobrrr 2> /dev/null
+check "the daemon takes a new profile" wait_status '"applied_profile": "gobrrr"'
 mkdir -p "${ROOT}/etc"
-printf '[profile:balanced]\ngpu = 691.2\n' > "${ROOT}/etc/nxd-perf.conf"
+printf '[profile:gobrrr]\ngpu = 691.2\n' > "${ROOT}/etc/nxd-perf.conf"
 check "/etc/nxd-perf.conf overrides a value" wait_status '"gpu": 691.2'
 kill "${daemon}"
 wait "${daemon}" 2> /dev/null || true
@@ -164,7 +186,7 @@ cp "${tmp}/daemon.log" "${NXD_PERF_LOG:-/dev/null}"
 ROOT="${tmp}/icosa"
 fake_console "${ROOT}" "nintendo,icosa" "204000 1020000 1428000 1785000" \
     "76800000 384000000 768000000 921600000 998400000" "204000000 1331200000 1600000000"
-check "the 2017 Switch defaults to handheld" grep -qx 'handheld' <(perf get)
+check "the 2017 Switch defaults to stock" grep -qx 'stock' <(perf get)
 check "max is clamped to what Erista has" \
     grep -q '^  max  *cpu   1785  gpu  998.4  emc   1600 ' <(perf list)
 
@@ -176,7 +198,7 @@ rm -rf "${ROOT}/sys/kernel/debug"
 mkdir -p "${ROOT}/run/nxd-perf"
 python3 - "${ROOT}/run/nxd-perf/status.json" << 'PY'
 import json, sys, time
-json.dump({"model": "hoag", "profile": "balanced", "applied_profile": "balanced",
+json.dump({"model": "hoag", "profile": "gobrrr", "applied_profile": "gobrrr",
            "source": "charger", "battery": None, "guard": {"level": 0, "reason": ""},
            "caps_mhz": {"emc": 2133.0}, "emc_mhz": 1600.0,
            "steps_hz": {"emc": [204000000, 1600000000, 2133000000]},
@@ -184,7 +206,7 @@ json.dump({"model": "hoag", "profile": "balanced", "applied_profile": "balanced"
 PY
 check "a root daemon is seen as running" bash -c "! perf status | grep -q 'not running'"
 check "a user gets the memory steps from the daemon" grep -q '^emc: 204 1600 2133$' <(perf info)
-check "a user's list shows the memory cap" grep -q '^\* balanced .* emc   2133 ' <(perf list)
+check "a user's list shows the memory cap" grep -q '^. gobrrr .* emc   2133 ' <(perf list)
 check "no command prints the help" grep -q '^usage: nxd-perf' <(perf)
 
 echo

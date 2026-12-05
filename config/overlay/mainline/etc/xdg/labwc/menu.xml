@@ -21,8 +21,11 @@
       <item label="Docked">
         <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set docked"/>
       </item>
-      <item label="Balanced">
-        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set balanced"/>
+      <item label="Stock (default)">
+        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set stock"/>
+      </item>
+      <item label="Go brrr">
+        <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set gobrrr"/>
       </item>
       <item label="Performance">
         <action name="Execute" command="pkexec /usr/local/bin/nxd-perf set performance"/>

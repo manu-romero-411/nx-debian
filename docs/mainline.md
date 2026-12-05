@@ -188,20 +188,23 @@ profile.
 | `powersave` | 1020 | 307.2 | 1331.2 | light use, under 10% battery |
 | `handheld` | 1020 | 384 | 1600 | Horizon handheld |
 | `docked` | 1020 | 768 | 1600 | Horizon docked |
-| `balanced` | 1785 | 921.6 | 2133 | default on Mariko and the Lite |
+| `stock` | 1581 | 768 | 1600 | NVIDIA's clocks, no overclock: the default |
+| `gobrrr` | 1785 | 921.6 | 2133 | overclocked |
 | `performance` | 1963.5 | 998.4 | 2133 | the top of stock silicon |
 | `max` | 2091 | 1267.2 | 2133 | `performance` on battery |
 
 Clocks in MHz; a value the console does not have becomes the step below it
 (a 2017 Switch, Erista, stops at its CPU bin, 998.4 MHz on the GPU and 1600
-on the memory; it defaults to `handheld`). The memory runs at the rates of
-the timing tables the bootloader passes: 2133 needs Hekate's overclocked
-ones. The GPU steps are nouveau's, 76.8 MHz apart (921.6, not sys-clk's
-rounded 921). The CPU reaches 2091 MHz on Mariko with `0006`, which opens
-the DFLL past the 1963.5 MHz of the speedo table.
+on the memory). The memory runs at the rates of the timing tables the
+bootloader passes: 2133 needs Hekate's overclocked ones. The display and the
+GPU ask the memory controller for bandwidth, and the kernel takes no memory
+cap under what they ask: the cap is then held at the lowest step it takes,
+and set once the demand drops. The GPU steps are nouveau's, 76.8 MHz apart
+(921.6, not sys-clk's rounded 921). The CPU reaches 2091 MHz on Mariko with
+`0006`, which opens the DFLL past the 1963.5 MHz of the speedo table.
 
     nxd-perf list            # the profiles, on this console's steps
-    nxd-perf set balanced    # kept across reboots
+    nxd-perf set gobrrr      # kept across reboots
     nxd-perf status          # what is applied, the battery, the clocks now
     nxd-perf info            # the steps of each clock
 

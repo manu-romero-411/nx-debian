@@ -22,6 +22,7 @@ daemon applies: /run/nxd-perf/status.json.
 import argparse
 import configparser
 import dataclasses
+import errno
 import glob
 import json
 import os
@@ -66,6 +67,15 @@ STATUS_EVERY = 5.0
 
 class PerfError(Exception):
     """An error to report to the user, without a traceback."""
+
+
+class CapHeld(Exception):
+    """A cap the kernel refused for now: the clock was capped at the lowest
+    step over it that it took (hertz)."""
+
+    def __init__(self, hertz):
+        super().__init__(hertz)
+        self.hertz = hertz
 
 
 def log(message):
@@ -127,6 +137,8 @@ class Domain:
     def __init__(self, name, steps):
         self.name = name
         self.steps = sorted(set(steps))
+        # The step a refused cap is held at (CapHeld), None when it took.
+        self.held = None
 
     @property
     def available(self):
@@ -207,7 +219,24 @@ class EmcDomain(Domain):
 
     def set_range(self, low, high):
         write_text(f"{self.path}/min_rate", self.steps[0])
-        write_text(f"{self.path}/max_rate", high)
+        try:
+            write_text(f"{self.path}/max_rate", high)
+        except OSError as error:
+            if error.errno != errno.ERANGE:
+                raise
+            # The bandwidth the display and the GPU ask for (interconnect
+            # requests) holds the memory over the cap, and the kernel takes
+            # no maximum under it: cap at the lowest step it takes. The
+            # daemon tries the cap again on its next pass.
+            for step in (step for step in self.steps if step > high):
+                try:
+                    write_text(f"{self.path}/max_rate", step)
+                except OSError as again:
+                    if again.errno != errno.ERANGE:
+                        raise
+                    continue
+                raise CapHeld(step) from error
+            raise
         write_text(f"{self.path}/min_rate", low)
 
     def current(self):
@@ -452,9 +481,19 @@ def apply_caps(caps, domains, applied):
     for name, (low, high) in caps.items():
         if applied.get(name) == (low, high):
             continue
+        domain = domains[name]
         try:
-            domains[name].set_range(low, high)
+            domain.set_range(low, high)
             applied[name] = (low, high)
+            if domain.held:
+                log(f"{name}: capped at {mhz(high)} MHz")
+            domain.held = None
+        except CapHeld as held:
+            # Not marked applied: the next call tries the cap again.
+            if domain.held != held.hertz:
+                log(f"{name}: held at {mhz(held.hertz)} MHz, over the cap of "
+                    f"{mhz(high)}, by the bandwidth requests; trying again")
+            domain.held = held.hertz
         except OSError as error:
             log(f"{name}: cannot set {mhz(low)}-{mhz(high)} MHz: {error}")
     return applied
@@ -534,7 +573,11 @@ class Daemon:
             self.guard.reset()
 
         profile, caps = self.effective(battery)
-        if caps != self.applied:
+        # A held cap is not applied (it is tried again): left out here, so
+        # it is not logged on every pass.
+        shown = {name: cap for name, cap in caps.items()
+                 if not self.domains[name].held}
+        if shown != self.applied:
             log(f"{profile}: {caps_text(caps)}"
                 + (f" (guard {self.guard.level}: {self.guard.reason})"
                    if self.guard.level else ""))

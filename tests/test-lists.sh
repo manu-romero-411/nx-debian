@@ -103,8 +103,9 @@ check "nxd-perf is executable" test -x "${LABWC_OVERLAY}/usr/local/bin/nxd-perf"
 check "the mainline hook enables nxd-perf" grep -qx 'systemctl enable nxd-perf.service' "${NXD_ROOT}/config/hooks/mainline/10-nxd-perf.sh"
 check "nxd-perf.service runs the daemon" grep -qx 'ExecStart=/usr/local/bin/nxd-perf daemon' "${LABWC_OVERLAY}/etc/systemd/system/nxd-perf.service"
 check "polkit lets the console user run nxd-perf" grep -q 'exec.path">/usr/local/bin/nxd-perf<' "${LABWC_OVERLAY}/usr/share/polkit-1/actions/org.nxdebian.perf.policy"
-check "the labwc menu switches profiles" grep -q 'pkexec /usr/local/bin/nxd-perf set balanced' "${LABWC_OVERLAY}/etc/xdg/labwc/menu.xml"
-check "the Lite defaults to balanced" grep -qx "default = balanced" <(sed -n "/^\\[model:hoag\\]/,/^\\[/p" "${LABWC_OVERLAY}/usr/local/share/nxd-perf/nxd-perf.conf")
+check "the labwc menu switches profiles" grep -q 'pkexec /usr/local/bin/nxd-perf set gobrrr' "${LABWC_OVERLAY}/etc/xdg/labwc/menu.xml"
+check "the default profile is stock" grep -qx "default = stock" "${LABWC_OVERLAY}/usr/local/share/nxd-perf/nxd-perf.conf"
+check_not "no model overrides the default" grep -qx "default = .*" <(sed -n "/^\\[model:/,\$p" "${LABWC_OVERLAY}/usr/local/share/nxd-perf/nxd-perf.conf")
 
 duplicates="$(sort <<< "${XFCE}" | uniq -d)"
 if [[ -z "${duplicates}" ]]; then

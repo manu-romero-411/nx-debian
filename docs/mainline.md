@@ -103,6 +103,15 @@ own go in `config/kernel/patches/`:
   ADMAIF1 to I2S1 and has Speaker, Headphones and Headset devices. The
   machine driver gives the codec no jack, so headphones are not detected and
   the output is picked by hand.
+- `0008-nouveau-tegra-l2-cache.patch`: nouveau maps all system memory
+  volatile, so the GM20B's L2 cached nothing: with no VRAM, every shader
+  access went to DRAM. The patch caches the buffers that are not coherent
+  (Vulkan's cached memory type, GL's buffers) and keeps the L2 coherent from
+  the CPU, as NVIDIA's nvgpu does: written back before a fence signals,
+  invalidated before a job runs. Coherent buffers, the fences among them,
+  stay volatile. Flycast with per-pixel sorting went from under 1 fps to the
+  30 of Shenmue. `nouveau.tegra_l2=0` on the command line turns it off; a
+  first try that flushed the L2 from the GPU's command stream hung it.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -226,11 +235,11 @@ the 2017 one). The service picks up a change within two seconds.
 | Built-in controls | joycon-serdev | to check |
 | Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, Switchroot NVRAM |
 | Bluetooth (BCM4356) | hci_bcm | to check |
-| Audio (RT5639) | tegra210 AHUB, rt5640 | to check with `0007` and the UCM profile |
+| Audio (RT5639) | tegra210 AHUB, rt5640 | works with `0007` and the UCM profile; no jack detection |
 | Battery, charger | max17042, bq24190 | works: read by `nxd-perf` |
 | Video decoding | NVDEC | to check |
 | Fan, thermal | pwm-fan, soctherm | to check |
-| Suspend | | to check |
+| Suspend | | does not resume: the console hangs after `PM: suspend entry (deep)` |
 | Home button LED (Lite) | none | not wired up, see below |
 
 What is lost for good: nvpmodel and its indicator (the kernel drives the

@@ -1,0 +1,215 @@
+From 9d094a43d93ec9c720c10062415b76fbac4531bc Mon Sep 17 00:00:00 2001
+From: Manu Romero <manu@nx-debian>
+Date: Sat, 5 Dec 2026 14:58:51 +0000
+Subject: [PATCH] drm/nouveau: tegra: cache system memory in the GPU L2
+
+Tegra GPUs have no VRAM, so every buffer is system memory, and nouveau
+maps all system memory volatile (VOL): the GPU L2 does not cache it.
+Every load, store and atomic of a shader goes to DRAM. Workloads that
+rely on the L2, such as order-independent transparency (linked lists and
+atomics), run one or two orders of magnitude slower than with NVIDIA's
+driver, which maps buffers cacheable.
+
+Map the buffers that are not coherent without VOL on Tegra, and keep the
+L2 coherent with the CPU from the CPU side, as nvgpu does: write the L2
+back before a fence is reported signalled, and invalidate it before a job
+runs. Coherent buffers (the fences among them) stay volatile, so the
+CPU still sees a fence as soon as the GPU releases it.
+
+On the GM20B of the Nintendo Switch, Flycast's per-pixel sorting goes
+from under 1 fps to the 30 of the game. nouveau.tegra_l2=0 restores the
+old mapping.
+---
+ drivers/gpu/drm/nouveau/nouveau_drm.c   | 19 +++++++++++++++++++
+ drivers/gpu/drm/nouveau/nouveau_drv.h   | 16 ++++++++++++++++
+ drivers/gpu/drm/nouveau/nouveau_exec.c  |  3 +++
+ drivers/gpu/drm/nouveau/nouveau_fence.c | 12 +++++++++++-
+ drivers/gpu/drm/nouveau/nouveau_gem.c   |  2 ++
+ drivers/gpu/drm/nouveau/nouveau_mem.c   |  3 ++-
+ drivers/gpu/drm/nouveau/nouveau_mem.h   |  1 +
+ drivers/gpu/drm/nouveau/nouveau_ttm.c   |  1 +
+ drivers/gpu/drm/nouveau/nouveau_uvmm.c  |  3 ++-
+ 9 files changed, 57 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/nouveau/nouveau_drm.c b/drivers/gpu/drm/nouveau/nouveau_drm.c
+index 0950a38e0..25afcea59 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_drm.c
++++ b/drivers/gpu/drm/nouveau/nouveau_drm.c
+@@ -54,6 +54,7 @@
+ #include <nvif/cl0002.h>
+ 
+ #include "nouveau_drv.h"
++#include <subdev/ltc.h>
+ #include "nouveau_dma.h"
+ #include "nouveau_ttm.h"
+ #include "nouveau_gem.h"
+@@ -94,6 +95,24 @@ MODULE_PARM_DESC(debug, "debug string to pass to driver core");
+ static char *nouveau_debug;
+ module_param_named(debug, nouveau_debug, charp, 0400);
+ 
++MODULE_PARM_DESC(tegra_l2, "Tegra: cache non-coherent system memory in the GPU L2 (default: 1)");
++int nouveau_tegra_l2 = 1;
++module_param_named(tegra_l2, nouveau_tegra_l2, int, 0400);
++
++void
++nouveau_drm_tegra_l2_flush(struct nouveau_drm *drm)
++{
++	if (nouveau_drm_tegra_l2(drm))
++		nvkm_ltc_flush(nvxx_device(drm)->ltc);
++}
++
++void
++nouveau_drm_tegra_l2_invalidate(struct nouveau_drm *drm)
++{
++	if (nouveau_drm_tegra_l2(drm))
++		nvkm_ltc_invalidate(nvxx_device(drm)->ltc);
++}
++
+ MODULE_PARM_DESC(noaccel, "disable kernel/abi16 acceleration");
+ static int nouveau_noaccel = 0;
+ module_param_named(noaccel, nouveau_noaccel, int, 0400);
+diff --git a/drivers/gpu/drm/nouveau/nouveau_drv.h b/drivers/gpu/drm/nouveau/nouveau_drv.h
+index 5fc75dc75..cfb9631f1 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_drv.h
++++ b/drivers/gpu/drm/nouveau/nouveau_drv.h
+@@ -368,6 +368,22 @@ void nouveau_drm_device_remove(struct nouveau_drm *);
+ #define NV_INFO_ONCE(drm,f,a...) NV_PRINTK_ONCE(info, &(drm)->client, f, ##a)
+ 
+ extern int nouveau_modeset;
++extern int nouveau_tegra_l2;
++
++/* Tegra GPUs have no VRAM: their buffers are system memory, mapped volatile
++ * (not cached in the GPU L2). With nouveau.tegra_l2, buffers that are not
++ * coherent are cached: the CPU writes the L2 back before a fence signals and
++ * drops the cached lines before a job runs, as NVIDIA's nvgpu does.
++ */
++static inline bool
++nouveau_drm_tegra_l2(struct nouveau_drm *drm)
++{
++	return nouveau_tegra_l2 &&
++	       drm->client.device.info.platform == NV_DEVICE_INFO_V0_SOC;
++}
++
++void nouveau_drm_tegra_l2_flush(struct nouveau_drm *drm);
++void nouveau_drm_tegra_l2_invalidate(struct nouveau_drm *drm);
+ 
+ /*XXX: Don't use these in new code.
+  *
+diff --git a/drivers/gpu/drm/nouveau/nouveau_exec.c b/drivers/gpu/drm/nouveau/nouveau_exec.c
+index 01ae18b66..4462b2ec7 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_exec.c
++++ b/drivers/gpu/drm/nouveau/nouveau_exec.c
+@@ -139,6 +139,9 @@ nouveau_exec_job_run(struct nouveau_job *job)
+ 		return ERR_PTR(ret);
+ 	}
+ 
++	/* Drop the L2's copies of what the CPU may have written since. */
++	nouveau_drm_tegra_l2_invalidate(chan->cli->drm);
++
+ 	for (i = 0; i < exec_job->push.count; i++) {
+ 		struct drm_nouveau_exec_push *p = &exec_job->push.s[i];
+ 		bool no_prefetch = p->flags & DRM_NOUVEAU_EXEC_PUSH_NO_PREFETCH;
+diff --git a/drivers/gpu/drm/nouveau/nouveau_fence.c b/drivers/gpu/drm/nouveau/nouveau_fence.c
+index 11e95c37c..8b61bd0d5 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_fence.c
++++ b/drivers/gpu/drm/nouveau/nouveau_fence.c
+@@ -126,11 +126,18 @@ nouveau_fence_update(struct nouveau_channel *chan, struct nouveau_fence_chan *fc
+ 	struct nouveau_fence *fence, *tmp;
+ 	bool drop = false;
+ 	u32 seq = fctx->read(chan);
++	bool flushed = false;
+ 
+ 	list_for_each_entry_safe(fence, tmp, &fctx->pending, head) {
+ 		if ((int)(seq - fence->base.seqno) < 0)
+ 			break;
+ 
++		/* The job's writes may still sit in the L2. */
++		if (!flushed) {
++			nouveau_drm_tegra_l2_flush(chan->cli->drm);
++			flushed = true;
++		}
++
+ 		if (nouveau_fence_signal(fence))
+ 			drop = true;
+ 	}
+@@ -464,8 +471,11 @@ static bool nouveau_fence_is_signaled(struct dma_fence *f)
+ 
+ 	rcu_read_lock();
+ 	chan = rcu_dereference(fence->channel);
+-	if (chan)
++	if (chan) {
+ 		ret = (int)(fctx->read(chan) - fence->base.seqno) >= 0;
++		if (ret)
++			nouveau_drm_tegra_l2_flush(chan->cli->drm);
++	}
+ 	rcu_read_unlock();
+ 
+ 	return ret;
+diff --git a/drivers/gpu/drm/nouveau/nouveau_gem.c b/drivers/gpu/drm/nouveau/nouveau_gem.c
+index 5f611c2f5..e18ba6d04 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_gem.c
++++ b/drivers/gpu/drm/nouveau/nouveau_gem.c
+@@ -906,6 +906,8 @@ nouveau_gem_ioctl_pushbuf(struct drm_device *dev, void *data,
+ 			goto out;
+ 		}
+ 
++		nouveau_drm_tegra_l2_invalidate(drm);
++
+ 		for (i = 0; i < req->nr_push; i++) {
+ 			struct nouveau_vma *vma = (void *)(unsigned long)
+ 				bo[push[i].bo_index].user_priv;
+diff --git a/drivers/gpu/drm/nouveau/nouveau_mem.c b/drivers/gpu/drm/nouveau/nouveau_mem.c
+index c8ed10c30..671c3fbe7 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_mem.c
++++ b/drivers/gpu/drm/nouveau/nouveau_mem.c
+@@ -58,7 +58,8 @@ nouveau_mem_map(struct nouveau_mem *mem,
+ 	case NVIF_CLASS_VMM_GM200:
+ 	case NVIF_CLASS_VMM_GP100:
+ 		args.gf100.version = 0;
+-		if (mem->mem.type & NVIF_MEM_VRAM)
++		if ((mem->mem.type & NVIF_MEM_VRAM) ||
++		    (!mem->coherent && nouveau_drm_tegra_l2(mem->drm)))
+ 			args.gf100.vol = 0;
+ 		else
+ 			args.gf100.vol = 1;
+diff --git a/drivers/gpu/drm/nouveau/nouveau_mem.h b/drivers/gpu/drm/nouveau/nouveau_mem.h
+index 1ad121111..c9d08d494 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_mem.h
++++ b/drivers/gpu/drm/nouveau/nouveau_mem.h
+@@ -11,6 +11,7 @@ struct nouveau_mem {
+ 	struct nouveau_drm *drm;
+ 	u8 kind;
+ 	u8 comp;
++	bool coherent;
+ 	struct nvif_mem mem;
+ 	struct nvif_vma vma[2];
+ };
+diff --git a/drivers/gpu/drm/nouveau/nouveau_ttm.c b/drivers/gpu/drm/nouveau/nouveau_ttm.c
+index cfc0868e2..a8fbce47e 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_ttm.c
++++ b/drivers/gpu/drm/nouveau/nouveau_ttm.c
+@@ -110,6 +110,7 @@ nouveau_gart_manager_new(struct ttm_resource_manager *man,
+ 	if (ret)
+ 		return ret;
+ 
++	nouveau_mem(*res)->coherent = nvbo->force_coherent;
+ 	ttm_resource_init(bo, place, *res);
+ 	(*res)->start = 0;
+ 	return 0;
+diff --git a/drivers/gpu/drm/nouveau/nouveau_uvmm.c b/drivers/gpu/drm/nouveau/nouveau_uvmm.c
+index 2026fe6b4..61098cd6f 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_uvmm.c
++++ b/drivers/gpu/drm/nouveau/nouveau_uvmm.c
+@@ -149,7 +149,8 @@ nouveau_uvmm_vmm_map(struct nouveau_uvmm *uvmm,
+ 	case NVIF_CLASS_VMM_GM200:
+ 	case NVIF_CLASS_VMM_GP100:
+ 		args.gf100.version = 0;
+-		if (mem->mem.type & NVIF_MEM_VRAM)
++		if ((mem->mem.type & NVIF_MEM_VRAM) ||
++		    (!mem->coherent && nouveau_drm_tegra_l2(mem->drm)))
+ 			args.gf100.vol = 0;
+ 		else
+ 			args.gf100.vol = 1;
+-- 
+2.43.0
+

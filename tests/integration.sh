@@ -228,7 +228,12 @@ if [[ -f "${TAR}" ]]; then
     expect "rootfs: the mask list is consumed" \
         "$(printf '%s\n' "${LISTING}" | grep -c 'tmp/nxd-mask' || true)" '^0$'
     expect "rootfs: the hostname survives the build" "$(tar -xOf "${TAR}" ./etc/hostname)" '^nintendo-switch$'
+    # the overlay goes in as root's, not as the checkout's owner
+    NUMERIC="$(tar --numeric-owner -tvf "${TAR}")"
+    expect "rootfs: /etc is root's" "$(grep -E ' \./etc/?$' <<< "${NUMERIC}")" '^d[rwx-]{9} 0/0 '
+    expect "rootfs: the overlay's files are root's" "$(grep -E ' \./etc/(hostname|hosts|fstab)$' <<< "${NUMERIC}" | grep -vc ' 0/0 ' || true)" '^0$'
     expect "rootfs: the release package is installed" "${MANIFEST}" $'fake-release\t'
+    expect "rootfs: nx-debian's own nxd-common is installed" "${MANIFEST}" $'nxd-common\t'
     expect "rootfs: the release package files are there" "${LISTING}" 'opt/fake/hello'
     expect "rootfs: no release debs left behind" \
         "$(printf '%s\n' "${LISTING}" | grep -c 'tmp/nxd-debs' || true)" '^0$'
@@ -237,7 +242,7 @@ if [[ -f "${TAR}" ]]; then
         "$(printf '%s\n' "${LISTING}" | grep -c 'nxd-other-hook' || true)" '^0$'
     expect "rootfs: lightdm is told not to wait for logind" \
         "$(tar -xOf "${TAR}" ./etc/lightdm/lightdm.conf.d/10-nxd-seat.conf)" '^logind-check-graphical=false$'
-    expect "rootfs: fstab mounts root by label" "$(tar -xOf "${TAR}" ./etc/fstab)" '^LABEL=SWR-DEB +/ +ext4'
+    expect "rootfs: fstab mounts root by label" "$(tar -xOf "${TAR}" ./etc/fstab)" '^LABEL=NXDEB +/ +ext4'
     expect "rootfs: lightdm logs the user in" \
         "$(tar -xOf "${TAR}" ./etc/lightdm/lightdm.conf.d/50-nxd-autologin.conf)" '^autologin-user=manu$'
     expect "rootfs: the user is in adm" "$(tar -xOf "${TAR}" ./etc/group)" '^adm:.*manu'

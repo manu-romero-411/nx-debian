@@ -80,12 +80,56 @@ Status: decided.
 
 The changes the images need (configuration files, hooks, scripts, the pieces of
 the desktop that were in the `switchroot-xfce` package) are kept in this
-repository (`config/overlay/`, `config/hooks/`, `config/variants/`; see
+repository (`packages/`, `config/overlay/`, `config/hooks/`, `config/variants/`; see
 [rootfs.md](rootfs.md#patches-live-in-this-repository)), not in a separate
-repository nor in a package of their own. One place to change, one commit for
-a change and the test that covers it, and the CI builds exactly what is
-committed.
+repository. One place to change, one commit for a change and the test that
+covers it, and the CI builds exactly what is committed.
+
+The files among them are packaged (`nxd-common`, `nxd-<variant>`, built from
+`packages/` by the same commit; [packages.md](packages.md)) rather than copied
+into the image loose: dpkg then knows whose they are, keeps the ones changed
+by hand, and `nxd-update` brings a fix to consoles already installed instead
+of a new flash. They are published as GitHub releases, like the Retrobox
+packages, not in an apt repository: no signing key to keep, and `nxd-update`
+already reads releases for Retrobox.
 
 Reopen it if something here is wanted outside the images, for example the
 desktop pieces installed on an existing Switchroot system: then that part
 becomes a package built from this repository.
+
+## The image configures the Retrobox components, it is not one
+
+Status: decided.
+
+Each Retrobox project says what it is in its own manifest (`component.ini`,
+retrobox-core's `components/README.md`): what it needs, what it provides, the
+daemons it runs, its settings pages and its session steps; its package installs
+it in `/usr/share/retrobox/components/<name>/` and adds its repository to
+`retrobox-update` in `/usr/share/retrobox/releases.d/`. nx-debian is not a
+component: what is the Switch's goes in `/etc/retrobox` (`retrobox.ini.d`,
+`overlay.ini`, `session.d`, `releases.d`), where it replaces or adds to what the
+components ship, and nothing of a component is copied here.
+
+- The steps in `/etc/retrobox/session.d` stay the machine's: EmulationStation's
+  defaults for the Switch (`50`), its Ports (`55`), the Capture button (`60`) and
+  the power button (`61`). retrobox-system-settings runs them with the
+  components' steps (retrobox-greeter's `70-retrobox-power-manager`), by name,
+  in both sessions; one of the same name here replaces a component's, a link to
+  `/dev/null` turns it off.
+- `/etc/retrobox/releases.d/retrobox.list` (linked to
+  `/usr/share/nxd/releases.d/retrobox.list`) replaces retrobox-system-settings'
+  list, because the image chooses which packages it is built with (the Openbox
+  session, not the labwc one). The lists the components' packages install add
+  their repositories without it (a repository in both is read once).
+
+Candidates to move into a component, when they are wanted outside the Switch:
+
+1. The Capture button (`BTN_Z` of the Nintendo controllers) belongs to
+   retrobox-overlay's input daemon, which already reads every controller and
+   runs the hotkeys: a `[hotkeys]` entry instead of a process of its own.
+2. The power button's tap and hold (suspend, or the overlay's power options)
+   belongs to retrobox-greeter's power manager, which already holds logind's
+   inhibitors; the Switch would keep only the key it sends (`KEY_SLEEP`) in a
+   setting.
+
+Until then they stay here, as the machine's steps.

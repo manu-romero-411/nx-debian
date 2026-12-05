@@ -78,13 +78,28 @@ variant_lists() {
     printf '%s\n' "${lists}" | tr -s '[:space:]' '\n'
 }
 
-# variant_packages VARIANT: every package of a variant, once, in list order.
+# variant_packages VARIANT: every package of a variant, once, in list order,
+# without the ones its NXD_DROP_PACKAGES names (a variant that shares a list
+# with another but must not have some package of it).
 variant_packages() {
-    local list
+    local list drop
+    drop="$(variant_setting "$1" NXD_DROP_PACKAGES)"
     while IFS= read -r list; do
         [[ -n "${list}" ]] || continue
         read_list "${NXD_CONFIG_DIR}/packages/${list}.list"
-    done < <(variant_lists "$1") | awk '!seen[$0]++'
+    done < <(variant_lists "$1") | awk '!seen[$0]++' |
+        grep -vxF -f <(printf '%s\n' "${drop}" | tr -s '[:space:]' '\n') || true
+}
+
+# variant_layers VARIANT: the names under which the variant's own files are
+# found, in order: config/overlay/NAME, config/firmware/NAME.list,
+# config/hooks/NAME/ and packages/nxd-NAME. NXD_LAYERS in the variant's file,
+# else the variant's name alone (a variant made of two others, such as
+# retrobox-mainline, lists both).
+variant_layers() {
+    local layers
+    layers="$(variant_setting "$1" NXD_LAYERS)"
+    printf '%s\n' "${layers:-$1}" | tr -s '[:space:]' '\n' | sed '/^$/d'
 }
 
 # url_host URL: the host an apt "origin" pin matches ("" for file: URLs).
@@ -139,6 +154,60 @@ Components: $3
 Architectures: $1
 Signed-By: $2
 EOF
+}
+
+# Extra apt repositories (config/apt/repos/NAME.conf), added to the variants
+# that name them in NXD_APT_REPOS. A repository's file sets REPO_URL,
+# REPO_SUITE, REPO_COMPONENTS, REPO_KEY (a file of config/keys, kept in git
+# like the L4T key), REPO_KEY_FPR, REPO_KEY_URL (where the key was taken
+# from, for whoever refreshes it), REPO_LIST (the package list of what it
+# brings, which `nxd spike` does not look for in Debian) and REPO_NEEDS (the
+# packages of nx-debian, packages/, that those need: built and installed with
+# them).
+
+# repo_setting NAME VAR: the value of VAR in config/apt/repos/NAME.conf.
+repo_setting() {
+    local file="${NXD_CONFIG_DIR}/apt/repos/$1.conf"
+    [[ -f "${file}" ]] || die "unknown apt repository: $1 (no ${file})"
+    (
+        # shellcheck source=/dev/null
+        . "${file}"
+        printf '%s' "${!2:-}"
+    )
+}
+
+# repo_key_file NAME: the path of the repository's key in the checkout.
+repo_key_file() {
+    printf '%s/keys/%s' "${NXD_CONFIG_DIR}" "$(repo_setting "$1" REPO_KEY)"
+}
+
+# verify_repo_key NAME: abort unless the repository's key is there and is the
+# expected one (the message says where to get it).
+verify_repo_key() {
+    local file
+    file="$(repo_key_file "$1")"
+    [[ -f "${file}" ]] ||
+        die "$1: no key at ${file}; fetch it with: curl -1sLf '$(repo_setting "$1" REPO_KEY_URL)' -o '${file}'"
+    verify_key "${file}" "$(repo_setting "$1" REPO_KEY_FPR)"
+}
+
+# repo_sources_file NAME ARCH: the repository as a deb822 file for the rootfs,
+# with its key in /etc/apt/keyrings.
+repo_sources_file() {
+    cat << EOF
+Types: deb
+URIs: $(repo_setting "$1" REPO_URL)
+Suites: $(repo_setting "$1" REPO_SUITE)
+Components: $(repo_setting "$1" REPO_COMPONENTS)
+Architectures: $2
+Signed-By: /etc/apt/keyrings/$(repo_setting "$1" REPO_KEY)
+EOF
+}
+
+# repo_pins NAME: what may come from the repository: only what Debian and the
+# L4T repository do not have (it is built for Ubuntu).
+repo_pins() {
+    printf 'Package: *\nPin: origin "%s"\nPin-Priority: 100\n' "$(url_host "$(repo_setting "$1" REPO_URL)")"
 }
 
 # render_compat_pins: pins of the compat suite. The listed packages may be

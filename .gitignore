@@ -29,3 +29,7 @@ Thumbs.db
 *~
 .idea/
 .vscode/
+
+# Kernel and Mesa packages for nxd rootfs --debs
+/debs/
+*.log.gz

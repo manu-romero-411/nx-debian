@@ -1,0 +1,21 @@
+#!/bin/sh
+# nxd-retrobox: forgets nxd-sdcard.service on removal and purge, and the
+# console's polkit rule (written by its postinst) on purge.
+set -eu
+
+unit=nxd-sdcard.service
+case "${1:-}" in
+    remove)
+        if [ -d /run/systemd/system ]; then
+            systemctl --system daemon-reload > /dev/null || true
+        fi
+        deb-systemd-helper mask "${unit}" > /dev/null || true
+        ;;
+    purge)
+        deb-systemd-helper purge "${unit}" > /dev/null || true
+        deb-systemd-helper unmask "${unit}" > /dev/null || true
+        rm -f /etc/polkit-1/rules.d/50-retrobox-console.rules
+        ;;
+    *) ;;
+esac
+exit 0

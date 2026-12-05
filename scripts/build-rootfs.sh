@@ -139,6 +139,15 @@ NXD_COMPONENTS="$(variant_setting "${VARIANT}" NXD_COMPONENTS)"
 if [[ "${USE_L4T}" -eq 1 ]]; then
     verify_key "${NXD_L4T_KEY}" "${NXD_L4T_KEY_FPR}"
 fi
+# The extra apt repositories of the variant (config/apt/repos), checked as
+# early as the L4T key.
+read -r -a APT_REPOS <<< "$(variant_setting "${VARIANT}" NXD_APT_REPOS)"
+for repo in "${APT_REPOS[@]}"; do
+    verify_repo_key "${repo}"
+done
+# The names under which the variant's own files are (variant_layers):
+# overlays, firmware lists, hooks and nx-debian's packages.
+mapfile -t LAYERS < <(variant_layers "${VARIANT}")
 mapfile -t PACKAGES < <(variant_packages "${VARIANT}")
 [[ ${#PACKAGES[@]} -gt 0 ]] || die "variant '${VARIANT}' has no packages"
 
@@ -151,8 +160,9 @@ fi
 export NXD_MANIFEST="${OUT_DIR}/manifest.txt"
 
 # What goes into the rootfs besides the packages: the L4T key, source and pins
-# (they stay in the image, so apt keeps working with both repositories after
-# the first boot), the package list and the hooks of config/hooks.
+# and those of the extra repositories (they stay in the image, so apt keeps
+# working with every repository after the first boot), the package list and
+# the hooks of config/hooks.
 STAGE="${OUT_DIR}/stage"
 KEY_NAME="$(basename "${NXD_L4T_KEY}")"
 rm -rf "${STAGE}"
@@ -169,7 +179,23 @@ if [[ "${USE_L4T}" -eq 1 ]]; then
     l4t_sources_file "${NXD_ARCH}" "/etc/apt/keyrings/${KEY_NAME}" "${NXD_L4T_COMPONENT}" \
         > "${STAGE}/nxd-l4t.sources"
 fi
-printf '%s\n' "${PACKAGES[@]}" > "${STAGE}/nxd-packages"
+for repo in "${APT_REPOS[@]}"; do
+    cp "$(repo_key_file "${repo}")" "${STAGE}/$(repo_setting "${repo}" REPO_KEY)"
+    repo_sources_file "${repo}" "${NXD_ARCH}" > "${STAGE}/nxd-${repo}.sources"
+    repo_pins "${repo}" > "${STAGE}/20-nxd-${repo}.pref"
+done
+# What the extra repositories bring (their REPO_LIST) is installed with
+# nx-debian's packages, not before them: it may need one of them
+# (moonlight-qt, built for Ubuntu, needs nxd-qt6-compat's names: REPO_NEEDS).
+LATE=()
+for repo in "${APT_REPOS[@]}"; do
+    list="$(repo_setting "${repo}" REPO_LIST)"
+    [[ -z "${list}" ]] || mapfile -t -O "${#LATE[@]}" LATE < <(read_list "${NXD_CONFIG_DIR}/packages/${list}.list")
+done
+for pkg in "${PACKAGES[@]}"; do
+    printf '%s\n' "${pkg}"
+done | grep -vxF -f <(printf '%s\n' "${LATE[@]}") > "${STAGE}/nxd-packages" || true
+printf '%s\n' "${LATE[@]}" | sed '/^$/d' > "${STAGE}/nxd-late-packages"
 dpkg_excludes_file "${VARIANT}" > "${STAGE}/nxd-excludes"
 # One unit name per line, for config/hooks/30-services.sh.
 variant_setting "${VARIANT}" NXD_MASK_UNITS | tr -s '[:space:]' '\n' | sed '/^$/d' > "${STAGE}/nxd-mask"
@@ -232,15 +258,16 @@ if [[ -n "${REQUIRED_DEBS}" ]]; then
             die "variant '${VARIANT}' needs a package '${pattern}' (build it and pass --debs DIR)"
     done
 fi
-# Firmware from outside Debian (config/firmware/<variant>.list): files taken
-# from .deb packages at a pinned hash. One line per file:
+# Firmware from outside Debian (config/firmware/<layer>.list, for each layer of
+# the variant): files taken from .deb packages at a pinned hash. One line per file:
 #   URL SHA256 MEMBER TARGET
 # MEMBER is the path in the package, TARGET the one in the rootfs, under usr/
 # (copying a top-level lib/ in would replace the merged-/usr symlink). A file
 # inside a tarball of the package is named ARCHIVE::PATH (switch-bsp keeps
 # the Switch's firmware in opt/switchroot/modules.tar.gz).
-FIRMWARE_LIST="${NXD_CONFIG_DIR}/firmware/${VARIANT}.list"
-if [[ -f "${FIRMWARE_LIST}" ]]; then
+for layer in "${LAYERS[@]}"; do
+    FIRMWARE_LIST="${NXD_CONFIG_DIR}/firmware/${layer}.list"
+    [[ -f "${FIRMWARE_LIST}" ]] || continue
     for tool in curl dpkg-deb sha256sum; do
         need_cmd "${tool}" "install curl, dpkg and coreutils"
     done
@@ -279,6 +306,26 @@ if [[ -f "${FIRMWARE_LIST}" ]]; then
         chmod 644 "${STAGE}/nxd-firmware/${target}"
         log "firmware: /${target} (from ${url##*/})"
     done < "${FIRMWARE_LIST}"
+done
+# nx-debian's own packages (packages/): nxd-common and nxd-<layer> of each
+# layer that has one, built from this checkout, so the image has the files of
+# the commit it is built from.
+HAVE_DEBS=1
+if [[ "${DRY_RUN}" -eq 0 ]]; then
+    PACKAGE_ARGS=(--variant "${VARIANT}")
+    for layer in "${LAYERS[@]}"; do
+        [[ "${layer}" != "${VARIANT}" && -d "${NXD_ROOT}/packages/nxd-${layer}" ]] ||
+            continue
+        PACKAGE_ARGS+=(--with "nxd-${layer}")
+    done
+    # what the variant's extra repositories need of nx-debian's packages
+    for repo in "${APT_REPOS[@]}"; do
+        for need in $(repo_setting "${repo}" REPO_NEEDS); do
+            PACKAGE_ARGS+=(--with "${need}")
+        done
+    done
+    [[ -z "${NXD_PACKAGE_VERSION:-}" ]] || PACKAGE_ARGS+=(--version "${NXD_PACKAGE_VERSION}")
+    "${SCRIPT_DIR}/build-packages.sh" "${PACKAGE_ARGS[@]}" "${STAGE}/nxd-debs"
 fi
 # What the variant downloads at its first start, done here instead.
 PRELOAD="$(variant_setting "${VARIANT}" NXD_PRELOAD)"
@@ -355,6 +402,11 @@ fi
 if [[ -s "${STAGE}/nxd-compat.sources" ]]; then
     copy_in_root "${STAGE}/nxd-compat.sources" /etc/apt/sources.list.d
 fi
+for repo in "${APT_REPOS[@]}"; do
+    copy_in_root "${STAGE}/$(repo_setting "${repo}" REPO_KEY)" /etc/apt/keyrings
+    copy_in_root "${STAGE}/20-nxd-${repo}.pref" /etc/apt/preferences.d
+    copy_in_root "${STAGE}/nxd-${repo}.sources" /etc/apt/sources.list.d
+done
 if [[ -s "${STAGE}/nxd-excludes" ]]; then
     # The bootstrap (apt and the essential set) goes in before any hook can
     # write a dpkg config file, so it gets the excludes as options; the file
@@ -375,13 +427,17 @@ CMD+=(
     --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive sh -c "apt-get install -y --no-install-recommends \$(cat /tmp/nxd-packages)"'
     --customize-hook='rm -f "$1/tmp/nxd-packages"'
 )
-# Static files of the repository (hostname, fstab...): config/overlay/common,
-# then config/overlay/<variant>, each top-level entry copied into / as root.
-for overlay in "${NXD_CONFIG_DIR}/overlay/common" "${NXD_CONFIG_DIR}/overlay/${VARIANT}"; do
+# The files that make this image this image (hostname, fstab...):
+# config/overlay/common, then config/overlay/<layer> of each layer of the
+# variant that has one, copied into /. Every other file is in nx-debian's
+# packages (packages/), installed below. They go in as root's: copy-in keeps
+# the owner of the checkout (uid 1000, the image's user), which made /etc and
+# these files the user's, and systemd's timedated and localed (root, but with
+# no CAP_DAC_OVERRIDE) could not write to /etc. The directories that are
+# already there (/etc...) keep their owner and mode.
+for overlay in "${NXD_CONFIG_DIR}/overlay/common" "${LAYERS[@]/#/${NXD_CONFIG_DIR}/overlay/}"; do
     [[ -d "${overlay}" ]] || continue
-    for entry in "${overlay}"/*; do
-        [[ -e "${entry}" ]] && copy_in_root "${entry}" /
-    done
+    CMD+=(--customize-hook="tar -C $(printf '%q' "${overlay}") --owner=0 --group=0 --numeric-owner -cf - . | tar -C \"\$1\" --no-overwrite-dir -xpf -")
 done
 if [[ -d "${STAGE}/nxd-firmware/usr" ]]; then
     copy_in_root "${STAGE}/nxd-firmware/usr" /
@@ -390,8 +446,9 @@ if [[ "${HAVE_DEBS}" -eq 1 ]]; then
     # shellcheck disable=SC2016
     CMD+=(
         --customize-hook="copy-in ${STAGE}/nxd-debs /tmp"
-        --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive sh -c "apt-get install -y --no-install-recommends /tmp/nxd-debs/*.deb"'
-        --customize-hook='rm -rf "$1/tmp/nxd-debs"'
+        --customize-hook="copy-in ${STAGE}/nxd-late-packages /tmp"
+        --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive sh -c "apt-get install -y --no-install-recommends /tmp/nxd-debs/*.deb \$(cat /tmp/nxd-late-packages)"'
+        --customize-hook='rm -rf "$1/tmp/nxd-debs" "$1/tmp/nxd-late-packages"'
     )
 fi
 if [[ -s "${STAGE}/nxd-mask" ]]; then
@@ -409,10 +466,12 @@ fi
 if [[ -s "${STAGE}/nxd-emulators" ]]; then
     CMD+=(--customize-hook="copy-in ${STAGE}/nxd-emulators /tmp")
 fi
-# The hooks of every variant, then the ones of this variant only
-# (config/hooks/<variant>/), which run once the user and the services are set.
+# The hooks of every variant, then the ones of the variant's layers
+# (config/hooks/<layer>/), which run once the user and the services are set.
 add_hooks "${NXD_CONFIG_DIR}/hooks"
-add_hooks "${NXD_CONFIG_DIR}/hooks/${VARIANT}"
+for layer in "${LAYERS[@]}"; do
+    add_hooks "${NXD_CONFIG_DIR}/hooks/${layer}"
+done
 # shellcheck disable=SC2016
 CMD+=(
     --customize-hook='chroot "$1" dpkg-query -W -f "\${binary:Package}\t\${Version}\n" > "$NXD_MANIFEST"'

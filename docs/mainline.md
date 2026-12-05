@@ -1,5 +1,19 @@
 # The mainline variant
 
+> **Status (2026-12-05).** Parked: L4T stays the maintainer's daily image, and
+> this branch moves when there is time.
+>
+> - **Works** on a Switch Lite: boot, the panel turned, GL and Vulkan on
+>   nouveau and NVK (labwc through zink), Wi-Fi, audio with the headphone jack
+>   detected, the battery and the performance profiles (`nxd-perf`), suspend
+>   to idle.
+> - **Missing:** deep sleep (SC7), a Wi-Fi that survives a suspend without
+>   being unloaded (brcmfmac), Bluetooth, the touch screen and the built-in
+>   controls checked, hardware video decoding, the Home button LED.
+> - **New:** `retrobox-mainline`, the Retrobox console on this stack (see
+>   [Retrobox on mainline](#retrobox-on-mainline)), not yet tried on the
+>   console.
+
 An image with a mainline kernel and the open graphics stack (nouveau and tegra
 in Mesa, NVK for Vulkan), next to the L4T variants. It is developed in the
 `mainline` branch; `main` stays on L4T. Why it is a separate variant, and when
@@ -29,6 +43,61 @@ one the container sees; `downloads/` and `dist/` are ignored by git.
 Flashing it replaces the installed Debian: Nyx has one L4T partition. Its boot
 files go to `/switchroot/debian-mainline/` with their own Hekate entry, so
 those of the L4T install stay on the card.
+
+## Retrobox on mainline
+
+`retrobox-mainline` is the Retrobox image of `main` on this stack: the same
+kernel, firmware, Mesa and `nxd-perf` as `mainline`, and Retrobox in labwc
+(`retrobox-session-labwc`) instead of Openbox, started by LightDM with
+retrobox-greeter as the login and lock screen. `mainline` stays as it is
+(labwc on greetd, the base of a future desktop).
+
+```sh
+scripts/rebuild-retrobox-mainline.sh          # waits for the kernel workflow, then rootfs and image
+```
+
+It is `scripts/rebuild-mainline.sh --variant retrobox-mainline --prereleases`:
+`debs/` needs an `nxd-mesa_*.deb`, and Retrobox's packages come from
+pre-releases (`NXD_RELEASES=stable` for releases only) until
+retrobox-session-labwc has a release with the machine's environment
+(`/etc/retrobox/labwc`) and its display-manager start.
+
+The variant is built from layers (`NXD_LAYERS="mainline retrobox
+retrobox-mainline"`): the overlay, firmware and hooks of `mainline`, then
+`nxd-retrobox` and the hooks of `retrobox`, then its own package and hook.
+What differs from the L4T Retrobox image:
+
+| | retrobox (L4T) | retrobox-mainline |
+| :--- | :--- | :--- |
+| Session | Openbox on Xorg (`retrobox-openbox`) | labwc on Wayland (`retrobox-labwc`) |
+| Login, lock screen | LightDM, retrobox-greeter | the same; the greeter's own X server draws on tegra-drm (`/etc/X11/xorg.conf.d/20-nxd-greeter.conf`) |
+| Sound server | PulseAudio | PipeWire (`pipewire-pulse`, `NXD_DROP_PACKAGES`) |
+| CPU and GPU governors | `nxd-governor`: performance, max | the kernel's (`/etc/default/nxd-governor`: `no`), `nxd-perf` profiles |
+| Moonlight, the Megascript | yes | no (L4T repositories) |
+
+`nxd-retrobox-mainline` carries the rest:
+
+- `/etc/retrobox/labwc/environment` and `autostart`: the DRM devices and the
+  GPU of the session (as `nxd-labwc`), and the panel turned before Retrobox
+  draws (`wlr-randr --output DSI-1 --transform 90`);
+- `/etc/retrobox/retrobox.ini.d/60-nxd-mainline.ini`:
+  `labwc_start = display-manager` and `labwc_on_quit = poweroff`;
+- `/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf`, and
+  `session = retrobox-labwc` in `/etc/retrobox/greeter.ini` (its postinst, at
+  the first install);
+- the release list of the console, `retrobox-update`'s
+  `/etc/retrobox/releases.d/retrobox.list`: `nxd-retrobox`'s names Openbox's
+  session, so it is diverted (`dpkg-divert`) for one that names labwc's and
+  retrobox-greeter (`/usr/share/nxd/retrobox/retrobox-mainline.list`, also
+  the list the image is built from).
+
+The hook `config/hooks/retrobox-mainline/10-retrobox-labwc.sh` reconfigures
+retrobox-session-labwc once the user exists (it does nothing at its install,
+before the user) and turns `nxd-governor` off.
+
+To check on the console: the greeter's rotation (`Rotate "left"`, as L4T's
+`xrandr --rotate left`; `right` if it comes out upside down) and that
+modesetting picks the host1x card.
 
 ## How it differs from the L4T variants
 

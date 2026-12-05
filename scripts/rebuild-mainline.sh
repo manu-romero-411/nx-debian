@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild the mainline images from scratch on a developer machine.
+# Rebuild the image of a mainline variant from scratch on a developer machine.
 #
 # Waits for the kernel workflow of the last commit that changed the kernel
 # (its patches, config or build), downloads its
@@ -7,15 +7,36 @@
 # the build output directory and builds the rootfs and the image in the
 # container.
 #
-# Usage: scripts/rebuild-mainline.sh [DEBS_DIR]
+# Usage: scripts/rebuild-mainline.sh [--variant NAME] [--prereleases] [DEBS_DIR]
+#
+#   --variant NAME   a variant on the mainline stack (mainline, the default,
+#                    or retrobox-mainline: scripts/rebuild-retrobox-mainline.sh)
+#   --prereleases    the newest release of each repository of the variant's
+#                    release list, a pre-release or not (nxd rootfs --prereleases)
 
 set -euo pipefail
 
 readonly REPO="manu-romero-411/nx-debian"
-readonly VARIANT="mainline"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${root}"
+
+variant="mainline"
+rootfs_args=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --variant) variant="${2:?--variant needs a name}"; shift 2 ;;
+        --prereleases) rootfs_args+=(--prereleases); shift ;;
+        -h | --help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+        -*) echo "error: unknown option $1" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+readonly VARIANT="${variant}"
+if [[ ! -f "config/variants/${VARIANT}.conf" ]]; then
+    echo "error: no variant ${VARIANT} (config/variants/${VARIANT}.conf)" >&2
+    exit 1
+fi
 
 debs="${1:-debs}"
 output="${NXD_OUTPUT_DIR:-${root}/build_output}"
@@ -52,7 +73,7 @@ echo "==> Wiping ${output}"
 sudo rm -rf "${output}"
 
 echo "==> Rootfs and image (${VARIANT})"
-sudo ./nxd container rootfs --variant "${VARIANT}" --debs "${debs}"
+sudo ./nxd container rootfs --variant "${VARIANT}" --debs "${debs}" "${rootfs_args[@]}"
 sudo ./nxd container image --variant "${VARIANT}"
 
 echo "==> Done: ${output}"

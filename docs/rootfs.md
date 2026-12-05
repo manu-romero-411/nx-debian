@@ -104,7 +104,7 @@ tests/test-lists.sh        # offline, no root
 sudo tests/integration.sh  # fake signed L4T repo, runs the spike and a rootfs
 sudo tests/image.sh        # nxd image on a hand-made rootfs
 tests/releases.sh          # fetch-releases.sh against a fake GitHub API on localhost
-tests/version.sh           # scripts/next_version.py in a scratch git repository
+.github/scripts/ci-scripts-test.sh  # the version and publishing scripts of the CI
 ```
 
 `.github/workflows/ci.yml` runs all of them (and shellcheck and pylint) on every
@@ -154,8 +154,11 @@ It takes `rootfs.tar` and writes `<output>/<variant>/installer.zip` plus
 `SHA256SUMS`:
 
 - the tree is unpacked as root and copied into an ext4 image labelled
-  `SWR-DEB` (`--size`, default 5120M; the first boot expands it to the
-  partition), checked with `e2fsck`, and split in `l4t.00`, `l4t.01`... of
+  `NXDEB` (`--size`, default 5120M; on every boot `nxd-growfs.service`, from
+  nxd-common, grows it with `resize2fs` to the partition hekate made, so the
+  first boot fills it; it is made without `orphan_file`, which the
+  e2fsprogs 1.45.6 of the switch-bsp initramfs does not know), checked with
+  `e2fsck`, and split in `l4t.00`, `l4t.01`... of
   4092M, the most FAT32 can hold;
 - the kernel (`uImage`), `initramfs`, `nx-plat.dtimg`, `bl31.bin`, `bl33.bin`
   and `boot.scr` come from the `switch-bsp` package inside the rootfs: no
@@ -164,7 +167,11 @@ It takes `rootfs.tar` and writes `<output>/<variant>/installer.zip` plus
   `SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1`, without which systemd 257 waits 30 s
   at every boot on the cgroup v1 of the 4.9 kernel) after the cgroup flag;
 - `config/boot/hekate.ini` becomes `bootloader/ini/debian.ini` (name, id and
-  title from `NXD_BOOT_NAME`, `NXD_BOOT_ID`, `NXD_BOOT_TITLE`);
+  title from `NXD_BOOT_NAME`, `NXD_BOOT_ID`, `NXD_BOOT_TITLE`). It sets
+  `r2p_action=bootloader` (a reboot goes back to hekate's menu, not straight
+  into Debian) and `bootargs_extra=quiet loglevel=3 ...`, which switchroot's
+  `boot.scr` adds to the kernel command line: no kernel or systemd messages on
+  the screen while it boots, only errors (remove the key to see them);
 - the boot logo and icon are `assets/bootlogo.bmp` and `assets/icon.bmp` when
   they exist, else the ones of `switch-bsp`;
 - Hekate itself is not included: whoever installs this has it already (a hats
@@ -175,15 +182,18 @@ Unzip the installer at the root of the SD card, boot Hekate and flash the
 `l4t.*` parts from its partition manager.
 
 `/etc/fstab`, `/etc/hostname` and `/etc/hosts` come from
-`config/overlay/common`; `config/overlay/<variant>` adds to it. The root
-filesystem is mounted by label, not by partition number.
+`config/overlay/common`: they are what makes one image that image, so they
+stay out of the packages. Every other file nx-debian adds to the system is in
+its packages, nxd-common and nxd-<variant> (see [packages.md](packages.md)).
+The root filesystem is mounted by label, not by partition number.
 
 ## Autologin
 
 When a user is created and the variant sets `NXD_AUTOLOGIN_SESSION`, the user
 hook writes `/etc/lightdm/lightdm.conf.d/50-nxd-autologin.conf`: lightdm logs
 that user straight into the session. `xfce` starts the XFCE session
-(`xfce4-session`), `openbox` a plain Openbox one. The hook warns when the
+(`xfce4-session`), `retrobox` the console's session, `nxd-retrobox` (from the
+package of the same name). The hook warns when the
 session file is missing from `/usr/share/xsessions`.
 
 With greetd instead (`mainline`), `NXD_AUTOLOGIN_SESSION` is the command that
@@ -205,21 +215,59 @@ without a terminal, like the CI, takes the defaults without asking. `retrobox` s
 asks nothing. `--user`/`--password-hash`/`--no-password` and `$NXD_PASSWORD`
 override it, and `--no-user` builds without any account.
 
-Because that password is public, `retrobox` keeps `ssh.service` and
-`ssh.socket` disabled (`NXD_DISABLE_UNITS`: the links are removed, the
-packages stay, so `systemctl enable --now ssh` is all it takes). Masked units
+Because that password is public, `xfce` keeps `ssh.service` and `ssh.socket`
+disabled (`NXD_DISABLE_UNITS`: the links are removed, the packages stay, so
+`systemctl enable --now ssh` is all it takes). `retrobox` leaves ssh on, to work
+on the console from a computer: change the password (`--user`,
+`--password-hash`) before it joins a network you do not trust. Masked units
 (`NXD_MASK_UNITS`) are different: they point to `/dev/null` and cannot be
 started at all.
 
 The hostname of every variant is `nintendo-switch`
 (`config/overlay/common/etc/hostname` and `hosts`).
 
+## Extra apt repositories
+
+Besides Debian, the compat suite and the L4T repository, a variant can add apt
+repositories of its own: `NXD_APT_REPOS` in its `config/variants/<name>.conf`
+names files of `config/apt/repos/` (both images add `moonlight-l4t`, for
+`moonlight-qt`). Each file sets:
+
+| setting | what it is |
+| :--- | :--- |
+| `REPO_URL`, `REPO_SUITE`, `REPO_COMPONENTS` | the apt source |
+| `REPO_KEY` | its key, a file of `config/keys`, kept in git like the L4T key |
+| `REPO_KEY_FPR` | the key's fingerprint, checked before every build and spike |
+| `REPO_KEY_URL` | where the key comes from: a build without the key stops with the `curl` command that fetches it |
+| `REPO_LIST` | the package list of what it brings (`nxd spike` does not look for those in Debian) |
+| `REPO_NEEDS` | packages of nx-debian (`packages/`) that what it brings needs: built for the variant and installed with it (`build-packages.sh --with`) |
+
+The image keeps the source (`/etc/apt/sources.list.d/nxd-<name>.sources`), the
+key (`/etc/apt/keyrings`) and the pins (`/etc/apt/preferences.d/20-nxd-<name>.pref`),
+so `apt` updates what came from it. The pins give the repository priority 100:
+it only provides what Debian and the L4T repository do not have. What it
+brings (`REPO_LIST`) is installed with nx-debian's own packages, after the
+rest, since it may need one of them.
+
+Moonlight's repository is built for L4T Ubuntu, and its `setup.deb.sh` has
+nothing for Debian, so the source is written by hand for Ubuntu 24.04
+(`noble`), whose `moonlight-qt` depends on libraries Debian 13 has (the `t64`
+names), except two Qt 6 libraries that Ubuntu names after its Qt 6.4
+(`libqt6gui6t64`, `libqt6network6t64`): `nxd-qt6-compat` provides those
+names on top of Debian's Qt 6.8 (`nxd spike` does not install nx-debian's
+packages, so it reports them missing). The L4T Megascript (`megascript.list`, the
+tools it checks for at every start) needs `software-properties-common`, which
+Debian 13 dropped: it comes from the compat suite, with
+`python3-software-properties` (`NXD_COMPAT_PACKAGES`).
+
 ## Packages from GitHub releases
 
-Some components are not in any apt repository. A variant lists them in
-`config/releases/<NXD_RELEASE_LIST>.list`, one `owner/repo` per line (`#`
-comments allowed), and `scripts/fetch-releases.sh` downloads them before the
-build:
+Some components are not in any apt repository. A variant names a list of them
+(`NXD_RELEASE_LIST`), `<name>.list` in the `usr/share/nxd/releases.d` folder of
+one of nx-debian's packages (`packages/nxd-retrobox/root/usr/share/nxd/releases.d/retrobox.list`),
+one `owner/repo` per line (`#` comments allowed): the same list `nxd-update`
+reads on the console to update them. `scripts/fetch-releases.sh` downloads
+them before the build:
 
 - the latest release that GitHub does not mark as a pre-release is used, and a
   repository that has none stops the build. `--prereleases` (`nxd rootfs`,
@@ -243,11 +291,43 @@ main package list, so their dependencies come from Debian. `--releases-dir D`
 uses the `.deb` files in `D` instead (offline builds, tests), and
 `--no-releases` skips them.
 
-`retrobox` installs `retrobox-core`, `retrobox-mangohud`,
-`retrobox-emulationstation` and `retrobox-overlay`. Openbox starts Retrobox
-from `/etc/skel/.config/openbox/autostart` (`retrobox &`), which the user
-account copies at creation; `/etc/xdg/openbox/autostart` is a dpkg conffile
-and is left alone. Their Recommends are not installed; add the ones you want
+`retrobox` installs `retrobox-core`, `retrobox-system-settings` and
+`retrobox-session-openbox` (from retrobox-system-settings' releases: not its
+labwc session), `retrobox-mangohud`, `retrobox-emulationstation` and
+`retrobox-overlay`. lightdm logs the user into the `retrobox-openbox` session
+(`/usr/share/xsessions/retrobox-openbox.desktop`, from
+retrobox-session-openbox), which first runs the steps of
+`/etc/retrobox/session.d` (nxd-retrobox's
+`50-nxd-emulationstation`, below), then Openbox with the console's `rc.xml`
+(the volume and power keys) and, once it is up, the picom compositor (`picom -b
+--config /dev/null --backend glx --vsync`: vsync against tearing, and
+compositing for the overlay's translucency over a game; no config file, so none
+of the shadows and fades of `/etc/xdg/picom.conf`) and `retrobox &`. They are
+files of packages, not of the user's home, so an update reaches every console.
+
+The compositor does not survive a suspend: left running, the screen is black
+(or misdrawn) on the resume, and only killing picom brought it back.
+`nxd-retrobox`'s `/usr/lib/systemd/system-sleep/nxd-picom` closes it before a
+suspend and reopens it after it — as the user that ran it, with the environment
+and the invocation that ran it (the graphics environment of the session that was
+open at the suspend) — but only when it was running at the suspend: a session
+without a compositor, a desktop one for example, is left alone. It reopens it in
+a transient service of its own, `nxd-picom-resume` (as the user, without `-b`, a
+second after the resume): started by the hook itself, picom was in
+`systemd-suspend.service`'s cgroup, which systemd empties when that service
+ends, a moment after the resume, and the session was left without a compositor
+(no vsync: tearing). Before the suspend it is killed outright (SIGKILL): it took
+half a second to end after SIGTERM, all of it added to the time before the
+system freezes. The console suspends with retrobox-greeter's lock screen up:
+`retrobox-power-manager` (from the greeter package, started by the session's
+step `70-retrobox-power-manager`) asks LightDM to lock before the suspend
+(`lock_with = auto` in `/etc/retrobox/greeter.ini` picks it in a LightDM
+session), the greeter comes up on its own VT and X server, and A at the resume
+goes back to the session, where picom is running again.
+The image's hook `config/hooks/retrobox/30-retrobox-polkit.sh` writes the
+console's polkit rule for the user (`retrobox-polkit-rule`): power off, reboot,
+and the time zone and keyboard layout that EmulationStation's console mode sets
+through `retrobox-system-settings`. Their Recommends are not installed; add the ones you want
 (for example the PySide6 settings window) to `config/packages/retrobox.list`.
 
 ## Building the installers (`nxd build`)
@@ -284,16 +364,16 @@ release asset.
 anyone can use. It starts:
 
 - by hand, from Actions, *Build images*, *Run workflow*: `variant` is `all` or
-  the name of one; ticking `publish` makes a release;
-- when a tag `v*` is pushed: it builds everything and publishes a release for
-  that tag.
+  the name of one; it only builds;
+- when a tag `vX.Y` or `vX.Y.Z` is pushed: it builds everything and publishes
+  the release of that tag (only `vX.Y` and `vX.Y.0` are full releases, any
+  other `vX.Y.Z` is a pre-release); any other `v*` tag fails.
 
 The installers are kept as workflow artifacts for 14 days whether or not a
-release is made. A release is made only if every variant built: one
-`SHA256SUMS` is computed for all the files, the tag comes from
-`scripts/next_version.py` (the scheme of the old release script: `v1.0.0`,
-`v1.0.1`, ... `v1.0.10`, `v1.1.0`, ...) or is the pushed one, and the notes are
-the commits since the previous release. Nothing else is needed: the
+release is made. A release is made only if every variant built, by
+`.github/scripts/publish-release.sh` (a copy of the Retrobox repositories'):
+one `SHA256SUMS` for all the files, the pushed tag, and the notes GitHub
+generates from the commits since the previous release. Nothing else is needed: the
 workflow's own `GITHUB_TOKEN` creates the release and lifts the rate limit of
 the GitHub API calls (the Hekate download and the Retrobox packages).
 
@@ -305,12 +385,20 @@ workflow and `nxd build` pick it up.
 What the images need beyond what the packages bring is kept here, never in
 another repository, and is applied by the build:
 
-- `config/overlay/common/` and `config/overlay/<variant>/`: files copied into
-  the image as they are (`/etc/hostname`, the Openbox autostart, the lightdm
-  and Retrobox configuration...), owned by root and without group or other
-  write, whoever builds;
+- `packages/nxd-common/` and `packages/nxd-<variant>/`: every file nx-debian
+  adds to the system (services, the lightdm and Retrobox configuration, the
+  Openbox session, `nxd-update`...), as packages the image installs and
+  `nxd-update` keeps up to date ([packages.md](packages.md));
+- `config/overlay/common/`: the few files that make one image that image
+  (`/etc/hostname`, `/etc/hosts`, `/etc/fstab`), copied in as they are, and
+  `config/overlay/<layer>/` for the variants that still keep files there
+  (the mainline ones);
 - `config/hooks/*.sh`: scripts run inside the image for every variant, in name
-  order; `config/hooks/<variant>/*.sh` run after those, for that variant only;
+  order; `config/hooks/<layer>/*.sh` run after those, for the variant's
+  layers only. A variant's layers are its own name, or the list of its
+  `NXD_LAYERS` (`retrobox-mainline`: `mainline retrobox`): the names under
+  which its overlay, firmware list (`config/firmware/<layer>.list`), hooks and
+  package (`packages/nxd-<layer>`) are looked for;
 - `config/packages/*.list`, `config/variants/*.conf`: what is installed, what
   is left out (`NXD_PATH_EXCLUDES`), which units are masked or disabled.
 
@@ -323,19 +411,49 @@ lightdm 1.32 (Debian 13) starts X only on a seat that logind marks graphical,
 and `seat0` is not on the Switch: the service stays active with no X server
 and the screen is black (`loginctl show-seat seat0 -p CanGraphical` says
 `no`; `systemctl status lightdm` shows no process but lightdm itself).
-`config/overlay/common/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf` sets
+`/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf` (nxd-common) sets
 `logind-check-graphical=false`, in the `[LightDM]` section: in `[Seat:*]` the
 option is ignored. If the screen is still black after that, the logs are
 `/var/log/lightdm/lightdm.log` and `x-0.log`.
 
-## The Retrobox image: /retrobox, preloaded content, a gamepad that is a gamepad
+## The Retrobox image: ROMs on the SD card, preloaded content, a gamepad that is a gamepad
 
-- **Data directory.** `config/overlay/retrobox/etc/retrobox/retrobox.ini.d/50-nxd.ini`
-  sets `data_dir = /retrobox`: ROMs, saves, BIOS, themes, bezels and shaders
-  live there. `config/hooks/retrobox/10-retrobox-data.sh` creates it owned by
-  the user of the image and the group of that user (`retrobox:retrobox` by
-  default). The configuration (`~/.config/retrobox`) and the state stay in the
-  home of the user.
+- **ROMs, BIOS and saves on the SD card.** `nxd-sdcard.service`
+  (nxd-retrobox: `/usr/lib/systemd/system/nxd-sdcard.service`, enabled when
+  the package is installed, and `/usr/sbin/nxd-sdcard`)
+  mounts the FAT32 partition of the card in `/sdcard`, writable for the user of
+  the image, before the session starts, and creates `/sdcard/retrobox/{roms,bios,saves}`.
+  `retrobox.ini.d/50-nxd.ini` points `roms_dir`, `saves_dir` and `bios_dir`
+  there, so the files are the ones hekate, Android and the PC see too.
+  - **Which partition.** Not a name or a number (they change from one card to the
+    next): a `vfat` partition of the disk the system booted from (`exfat` if
+    there is none; the L4T kernel has both). With several,
+    the one with hekate's folders (`bootloader`, `switch`, `atmosphere`) wins, else
+    the biggest. `/etc/nxd/sdcard.conf` can name it instead
+    (`SDCARD_DEVICE=LABEL=...`, `UUID=...`, `PARTUUID=...` or `/dev/...`).
+    `tests/sdcard.sh` checks the choice with the output of `lsblk` of several layouts.
+  - **If there is none** (or it does not mount), `/sdcard` stays a folder of the
+    root filesystem and the files go there: Retrobox keeps working, but the files
+    are not on the card. The journal says so (`journalctl -u nxd-sdcard`).
+  - **Mount options:** `uid`/`gid` of the user, `umask=0022`, `flush` (writes go
+    out early: the card is taken out and the console turned off without
+    asking), `noatime`, `nosuid`, `nodev`, `quiet`, `utf8` (not `iocharset=utf8`: the L4T
+    kernel has no `nls_utf8`). `fsck.vfat -a` (`dosfstools`) runs first, only
+    when the FAT's dirty bit says the last shutdown did not unmount it, and for
+    two minutes at most (a whole check of a big card takes much longer, and the
+    session waits for the mount; the unit gives up after four minutes in any
+    case).
+  - **Shutdown:** the unit is ordered before `systemd-user-sessions.service`,
+    so it is unmounted after every session has ended. Whatever still holds the
+    card is asked to end (`fuser`); if it is still busy, it is made read-only,
+    which clears the dirty bit as well.
+  - **FAT32 limits:** no file of 4 GiB or more (some GameCube, Wii and PS2 images:
+    use a compressed format, `.rvz`, `.chd`...), no symbolic links, no Unix permissions,
+    names that differ only in case are the same. Retrobox's configuration, state, themes,
+    bezels, shaders and emulators stay in the home of the user (ext4), where
+    Retrobox puts them by default, so only what is big and the user brings is on the card.
+  - Flashing a new image replaces the root partition and keeps the card's FAT32
+    partition: the ROMs, BIOS and saves survive, the rest (home) does not.
 - **Content in the image.** Retrobox downloads its default theme
   (es-theme-iconic), the RetroBat bezels and its shaders the first time it
   starts. The hook runs Retrobox's downloader
@@ -351,7 +469,7 @@ option is ignored. If the screen is still black after that, the logs are
 - **RetroArch in the image.** `NXD_EMULATORS="retroarch"` makes
   `config/hooks/retrobox/20-retrobox-emulators.sh` run Retrobox's own installer
   (`/opt/retrobox/tools/emulators/retroarch.sh -i`) as the user of the image,
-  into `/retrobox/emulators`. On aarch64 that is the libretro buildbot's
+  into `~/.local/share/retrobox/emulators`. On aarch64 that is the libretro buildbot's
   `retroarch` binary, its assets (about 240 MiB compressed: assets, cheats,
   database, slang shaders, overlays...) and the base cores
   (`retrobox.cores.BASE_CORES`, 25 cores, 39 MiB compressed); flycast is built
@@ -383,29 +501,79 @@ option is ignored. If the screen is still black after that, the logs are
 - **A console, with the Nintendo layout.** The drop-in
   `etc/retrobox/retrobox.ini.d/50-nxd.ini` sets `[core] console_mode = true`:
   EmulationStation cannot be quit (QUIT opens the restart / suspend / shut down
-  menu, with no "quit EmulationStation"), nor closed with Alt+F4. The skeleton
-  of the user (`etc/skel/.config/retrobox/frontend/.emulationstation/es_settings.cfg`)
+  menu, with no "quit EmulationStation"), nor closed with Alt+F4. The default
+  `~/.config/retrobox/frontend/.emulationstation/es_settings.cfg`, which the
+  session copies from `/usr/share/nxd/retrobox/emulationstation` when the user
+  has none
   sets `InvertButtons`, EmulationStation's "Switch confirm & cancel buttons":
   the east button confirms and the south one goes back, as on Nintendo pads,
   in EmulationStation, RetroArch's menus and the setup screen alike. Both are
   defaults: the first is a system layer that a user's `retrobox.ini` overrides,
-  the second is only copied when the account is created, so a user who changes
-  it keeps their choice.
+  the second is part of the image, and EmulationStation rewrites it when the
+  user changes it, so their choice stays.
+- **Text size.** The same `es_settings.cfg` sets EmulationStation's
+  `FontScale` (the theme's text) and `MenuFontScale` (its menus) to 1.25:
+  the screen of the Switch is small, mostly the Lite's. They are the "theme font
+  scale" and "menu font scale" of its interface settings, and EmulationStation
+  rewrites them if the user changes them. The overlay takes the sizes of its
+  text from the menu theme EmulationStation exports, so it follows.
 - **Default pad, keyboard, volume and power buttons.**
-  - `es_input.cfg` in the same skeleton folder has the Switch Lite pad
+  - `es_input.cfg` in the same folder has the Switch Lite pad
     (`Nintendo Switch Lite Gamepad`, Home as `hotkey`) and a keyboard. The
     keyboard entry matters: the volume and power buttons reach X as keys, and
     EmulationStation opens its keyboard setup when it sees keys of a keyboard
     that has no configuration.
-  - The skeleton's Openbox `rc.xml` takes those keys before EmulationStation
-    does: volume up / down / mute run `/usr/local/bin/nxd-volume` (steps of 5 %
-    of the default PulseAudio output, `pactl`), and the power key is only
-    grabbed.
-  - `etc/systemd/logind.conf.d/10-nxd-power.conf`: a tap on the power button
-    suspends (standby), a long press powers off. Standby depends on the kernel
-    and drivers of the Switch (4.9 L4T) and has not been verified on a device;
-    the suspend / resume hook of the old `build.sh` (mute audio, resync the
-    backlight) is not ported yet.
+  - The session's Openbox `rc.xml` takes those keys before EmulationStation
+    does: volume up / down / mute run retrobox-session-openbox's
+    `retrobox-volume`, which hands them to `retrobox-overlay --volume` (the
+    same steps, and the volume toast the image turns on in
+    `/etc/retrobox/overlay.ini`), or else does them itself (steps of 5 %,
+    `wpctl` or `pactl`), and the power key is only grabbed.
+  - The power button: in the session, the step `61-nxd-power-button` runs
+    `/usr/share/nxd/retrobox/power-button` under a `handle-power-key`
+    and `handle-suspend-key` inhibitor (the Switch's button,
+    `max77620_onoff`, sends `KEY_SLEEP`, logind's suspend key): a tap suspends (standby), holding it 0.65 s opens the
+    overlay's power options (`retrobox-overlay --power`: sleep, restart, turn
+    off) without waiting for the release; the press that wakes the console up
+    is ignored. With `retrobox-power-manager` running (retrobox-greeter, started
+    by its step `70-retrobox-power-manager`) a tap only suspends: logind tells
+    it, it asks LightDM to lock (the greeter on its own VT), the lock screen owns
+    the screen from then on (it turns it off itself, by `bl_power`), and the
+    suspend follows when it is up. Without it,
+    on a tap the backlight goes off at once (`bl_power`, which
+    nxd-common's udev rule `70-nxd-backlight.rules` lets the video group
+    write; X's DPMS does nothing on the Switch). Without the session (or the inhibitor), logind does it
+    (`etc/systemd/logind.conf.d/10-nxd-power.conf`, with
+    `PowerKeyIgnoreInhibited=no` and `SuspendKeyIgnoreInhibited=no` so that
+    the inhibitor counts): a tap
+    suspends, five seconds power off. A suspend waits a quarter of a second
+    at most for the programs that asked to be told first
+    (`InhibitDelayMaxSec=250ms`, same file): NetworkManager made every
+    suspend wait 1.2 s to disconnect the Wi-Fi. Where retrobox-greeter is
+    installed its `50-retrobox-power-manager.conf` (6 s) wins over that: the
+    suspend waits for the greeter to be up, a couple of seconds. Standby works on the Switch's 4.9
+    L4T kernel; the built-in controllers' driver (`joycon_serdev`) lets go
+    of them before a suspend and takes them again after it
+    (`/usr/lib/systemd/system-sleep/nxd-joycon`, nxd-common): suspended with
+    it, they sometimes did not answer at the resume for 14 s and more ("Did
+    not receive init response"), bound again they shake hands in 0.1 s;
+    the sound stops as soon as a suspend starts
+    (`/usr/lib/systemd/system-sleep/nxd-audio`, nxd-common, suspends every
+    output of every user's PulseAudio, which drops the sound card's buffer:
+    frozen, PulseAudio no longer feeds the card, but the card played the
+    second or two of sound it had until its driver was suspended; after the
+    resume it wakes them, and for ten seconds suspends and wakes again any that
+    stayed suspended, because the card's driver may not be back when PulseAudio
+    first reopens it, and the sound then did not come back: `journalctl -t
+    nxd-audio` says when one never came back); the backlight goes off as soon as a suspend starts and comes back at the
+    resume (`/usr/lib/systemd/system-sleep/nxd-backlight`, nxd-common:
+    suspending the devices takes about 1.4 s and the display is among the
+    last ones, so the screen stayed lit that long after the tap), unless
+    retrobox-greeter's lock screen is up: then it is what that second and a
+    half shows.
+  - The compositor is closed across the suspend and reopened at the resume
+    (`/usr/lib/systemd/system-sleep/nxd-picom`, above): left running, the
+    screen is black on the resume.
   - Joy-Cons have no default mapping yet.
 - **No gamepad-as-mouse.** The mouse mode of the pad is the
   `switch-joystick-mouse` package and the `xserver-xorg-input-joystick` driver: they

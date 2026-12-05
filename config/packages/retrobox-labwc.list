@@ -1,0 +1,22 @@
+# What the retrobox-mainline variant adds for its session: labwc on Wayland
+# (retrobox-session-labwc, from Retrobox's releases, brings its own
+# dependencies too), logged in by LightDM with retrobox-greeter, whose X
+# greeter needs an X server (modesetting, which is in xserver-xorg-core), and
+# PipeWire for the sound, which retrobox-session-labwc asks for (the variant
+# drops base.list's PulseAudio: NXD_DROP_PACKAGES).
+
+labwc
+foot
+wlr-randr
+wlopm
+fonts-dejavu-core
+
+lightdm
+xserver-xorg-core
+xserver-xorg-input-libinput
+x11-xserver-utils
+xauth
+
+pipewire-pulse
+wireplumber
+libspa-0.2-bluetooth

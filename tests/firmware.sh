@@ -44,15 +44,16 @@ dpkg-deb --build "${tmp}/pkg" "${tmp}/fw.deb" > /dev/null
 SUM="$(sha256sum "${tmp}/fw.deb" | cut -d ' ' -f 1)"
 TARGET="usr/lib/firmware/nvidia/tegra210b01/xusb.bin"
 
-# The stub mmdebstrap copies the firmware hook's directory to ROOTFS_COPY.
+# The stub mmdebstrap unpacks the firmware's tarball (copy_in_root's, for /usr)
+# into ROOTFS_COPY.
 mkdir -p "${tmp}/bin"
 cat > "${tmp}/bin/mmdebstrap" << 'EOF'
 #!/usr/bin/env bash
 for arg in "$@"; do
     case "${arg}" in
-        --customize-hook=copy-in\ */nxd-firmware/usr\ /)
-            src="${arg#--customize-hook=copy-in }"
-            cp -r "${src% /}" "${ROOTFS_COPY}/"
+        --customize-hook=tar-in\ */nxd-root-*-usr.tar\ /)
+            src="${arg#--customize-hook=tar-in }"
+            tar -xf "${src% /}" -C "${ROOTFS_COPY}"
             ;;
     esac
 done

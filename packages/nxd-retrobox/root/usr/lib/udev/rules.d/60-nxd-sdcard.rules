@@ -1,0 +1,9 @@
+# Installed by nxd-retrobox: the SD card reads ahead up to 1 MiB (Linux's
+# default is 128 KiB), for the long sequential reads of loading a ROM or a disc
+# image. The read-ahead is adaptive: it only reaches that size on a sequential
+# pattern, so the random reads of a disc being streamed do not pay for it. It is
+# the disk's own (mmcblkN), which its partitions share, so it covers /sdcard and
+# the root filesystem alike. The I/O scheduler is left as the L4T kernel has it
+# (deadline). To change the number, copy this file to /etc/udev/rules.d/ under
+# the same name and edit it there.
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk[0-9]", ATTR{queue/read_ahead_kb}="1024"

@@ -1,0 +1,16 @@
+# The CPU governor of the console (nxd-retrobox): put at every boot
+# (nxd-governor.service) and at every resume from a suspend
+# (/usr/lib/systemd/system-sleep/nxd-governor) by /usr/lib/nxd/cpu-governor.
+# "performance" keeps the cores at the top frequency the nvpmodel profile
+# allows: no ramp-up when a game starts loading, at the cost of battery and
+# heat. Another governor of cpu0's scaling_available_governors can go here;
+# "no" leaves the system's own.
+NXD_GOVERNOR=performance
+# The GPU's devfreq governor, put at the same moments by
+# /usr/lib/nxd/gpu-governor. "max" holds the GPU at the top frequency the
+# nvpmodel profile allows (and follows it when the profile changes), instead of
+# L4T's nvhost_podgov, which lets the clock fall between frames: the governor
+# "performance" where the kernel has it, "userspace" at the highest frequency
+# where it doesn't (the Switch's L4T kernel). One of the GPU's
+# available_governors can go here instead; "no" leaves the system's own.
+NXD_GPU_GOVERNOR=max

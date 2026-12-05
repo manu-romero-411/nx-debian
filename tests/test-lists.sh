@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016
 # Offline tests of the package lists, the config and the mmdebstrap command.
 # No network, no root, no mmdebstrap needed.
 set -euo pipefail
@@ -57,14 +58,40 @@ check "xfce has the pinned Xorg" has_line "${XFCE}" "xserver-xorg-core"
 check "retrobox has openbox" has_line "${RETROBOX}" "openbox"
 check "retrobox has lightdm" has_line "${RETROBOX}" "lightdm"
 check_not "retrobox has no XFCE" has_line "${RETROBOX}" "xfce4-session"
-check "retrobox logs into Openbox" test "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)" = "openbox"
+check "retrobox logs into retrobox-system-settings' Openbox session" test "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)" = "retrobox-openbox"
+RPKG="${NXD_ROOT}/packages/nxd-retrobox"
+RLIST="${RPKG}/root/usr/share/nxd/releases.d/retrobox.list"
+check "that session comes from retrobox-system-settings' releases" \
+    grep -qx 'RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-openbox' "${RLIST}"
+check_not "nxd-retrobox has no session of its own any more" test -e "${RPKG}/root/usr/lib/nxd/retrobox-session"
+HOOK="${RPKG}/root/etc/retrobox/session.d/50-nxd-emulationstation"
+check "the session's step puts EmulationStation's defaults in place" test -x "${HOOK}"
+# shellcheck disable=SC2016 # the literal text of the script
+check "...only if missing" grep -q '\[ -e "${frontend}/${file}" \] || cp' "${HOOK}"
+# shellcheck disable=SC2016 # the literal text of the script
+check "the console's user gets the polkit rule" grep -q 'retrobox-polkit-rule "${user}" > /etc/polkit-1/rules.d/50-retrobox-console.rules' \
+    "${NXD_ROOT}/config/hooks/retrobox/30-retrobox-polkit.sh"
+check "nxd-retrobox needs what its files run" grep -q '^Depends: nxd-common (= @VERSION@), openbox, picom, pulseaudio-utils, dosfstools' "${RPKG}/DEBIAN/control.in"
+check "the retrobox overlay is gone: its files are in nxd-retrobox" test ! -e "${NXD_ROOT}/config/overlay/retrobox"
+# shellcheck disable=SC2016 # the literal text of the script
+check "the firmware names are made by nxd-common" grep -q 'brcmfmac4356-pcie.nintendo,${model}.txt' "${NXD_ROOT}/packages/nxd-common/DEBIAN/postinst"
+check "and again when a package changes the firmware" grep -qx 'interest-noawait /usr/lib/firmware/brcm' "${NXD_ROOT}/packages/nxd-common/DEBIAN/triggers"
 check "xfce logs into XFCE" test "$(variant_setting xfce NXD_AUTOLOGIN_SESSION)" = "xfce"
 check "retrobox has a default user" test "$(variant_setting retrobox NXD_DEFAULT_USER)" = "retrobox"
 check "retrobox has a default password" test "$(variant_setting retrobox NXD_DEFAULT_PASSWORD)" = "retrobox"
 check "retrobox installs the retrobox releases" test "$(variant_setting retrobox NXD_RELEASE_LIST)" = "retrobox"
-check "the retrobox release list names the four components" test "$(grep -c '^RetroboxProject/' "${NXD_ROOT}/config/releases/retrobox.list")" -eq 4
-check "retrobox starts retrobox with Openbox" grep -qx 'retrobox &' "${NXD_ROOT}/config/overlay/retrobox/etc/skel/.config/openbox/autostart"
-check "retrobox keeps ssh off" grep -q 'ssh.service' <(variant_setting retrobox NXD_DISABLE_UNITS)
+check "retrobox-update reads the console's release list" test "$(readlink "${RPKG}/root/etc/retrobox/releases.d/retrobox.list")" = /usr/share/nxd/releases.d/retrobox.list
+check_not "retrobox-update knows nothing of nxd-update" grep -q 'system_updater' "${RPKG}/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
+# shellcheck disable=SC2016 # the literal text of the script
+check "nxd-update runs retrobox-update whole on the Retrobox image" \
+    grep -q 'RETROBOX_UPDATE_INHIBITED=1 "${RETROBOX_UPDATE}" "${flags\[@\]}"' "${NXD_ROOT}/packages/nxd-common/root/usr/bin/nxd-update"
+check "the overlay may run nxd-update as root" \
+    grep -q '<annotate key="org.freedesktop.policykit.exec.path">/usr/bin/nxd-update</annotate>' "${NXD_ROOT}/packages/nxd-common/root/usr/share/polkit-1/actions/org.nxd.update.policy"
+check "the retrobox release list names the five components" test "$(grep -c '^RetroboxProject/' "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/releases.d/retrobox.list")" -eq 5
+check "retrobox has a compositor" has_line "${RETROBOX}" picom
+check_not "picom's backend is the session's default (glx)" grep -q '^compositor' "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
+check "picom leaves a fullscreen game uncomposited" grep -qx 'unredirect = yes' "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
+check "retrobox leaves ssh on" test -z "$(variant_setting retrobox NXD_DISABLE_UNITS)"
 check "xfce has a default user" test "$(variant_setting xfce NXD_DEFAULT_USER)" = "switch"
 check "xfce keeps ssh off" grep -q 'ssh.service' <(variant_setting xfce NXD_DISABLE_UNITS)
 check "xfce has no release list" test -z "$(variant_setting xfce NXD_RELEASE_LIST)"
@@ -111,6 +138,52 @@ check "the UCM profile routes ADMAIF1 to I2S1" grep -q "cset \"name='I2S1 Mux' A
 check "mainline has python3 for nxd-perf" has_line "${MAINLINE}" "python3"
 check "nxd-perf is executable" test -x "${LABWC_OVERLAY}/usr/local/bin/nxd-perf"
 check "the mainline hook enables nxd-perf" grep -qx 'systemctl enable nxd-perf.service' "${NXD_ROOT}/config/hooks/mainline/10-nxd-perf.sh"
+
+# retrobox-mainline: Retrobox on the mainline stack, in labwc on LightDM
+RBML="$("${NXD}" packages retrobox-mainline)"
+RMPKG="${NXD_ROOT}/packages/nxd-retrobox-mainline"
+check "retrobox-mainline is listed by nxd variants --all" grep -q '^retrobox-mainline ' <<< "$("${NXD}" variants --all)"
+check "retrobox-mainline is experimental" test "$(variant_setting retrobox-mainline NXD_EXPERIMENTAL)" = 1
+check "retrobox-mainline has no L4T" test "$(variant_setting retrobox-mainline NXD_L4T)" = 0
+check "retrobox-mainline takes the mainline and retrobox layers" test "$(variant_layers retrobox-mainline | tr '\n' ' ')" = "mainline retrobox retrobox-mainline "
+check "a variant without NXD_LAYERS is its own layer" test "$(variant_layers retrobox)" = retrobox
+for pkg in labwc lightdm xserver-xorg-core pipewire-pulse wireplumber libspa-0.2-bluetooth python3 mesa-utils firmware-brcm80211; do
+    check "retrobox-mainline has ${pkg}" has_line "${RBML}" "${pkg}"
+done
+for pkg in pulseaudio pulseaudio-module-bluetooth greetd switch-bsp; do
+    check_not "retrobox-mainline has no ${pkg}" has_line "${RBML}" "${pkg}"
+done
+check "the dropped packages stay in the other variants" has_line "${RETROBOX}" pulseaudio
+check "retrobox-mainline logs into the labwc session" test "$(variant_setting retrobox-mainline NXD_AUTOLOGIN_SESSION)" = retrobox-labwc
+check "retrobox-mainline boots from the mainline files" test "$(variant_setting retrobox-mainline NXD_BOOT_NAME)" = debian-mainline
+check "retrobox-mainline needs the kernel and Mesa debs" test "$(variant_setting retrobox-mainline NXD_REQUIRED_DEBS)" = "linux-image-* nxd-mesa"
+check "retrobox-mainline installs its own release list" test "$(variant_setting retrobox-mainline NXD_RELEASE_LIST)" = retrobox-mainline
+RMLIST="${RMPKG}/root/usr/share/nxd/retrobox/retrobox-mainline.list"
+check "its release list has labwc's session" grep -qx 'RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-labwc' "${RMLIST}"
+check "its release list has the greeter" grep -qx 'RetroboxProject/retrobox-greeter retrobox-greeter' "${RMLIST}"
+check_not "its release list has no Openbox session" grep -q 'retrobox-session-openbox' "${RMLIST}"
+check "retrobox-update reads it" test "$(readlink "${RMPKG}/root/etc/retrobox/releases.d/retrobox.list")" = /usr/share/nxd/retrobox/retrobox-mainline.list
+check "nxd-retrobox's list is diverted, not overwritten" grep -q 'dpkg-divert --package nxd-retrobox-mainline --add --rename' "${RMPKG}/DEBIAN/preinst"
+check "and given back on removal" grep -q 'dpkg-divert --package nxd-retrobox-mainline --remove --rename' "${RMPKG}/DEBIAN/postrm"
+check_not "nxd-update does not read it as a list of its own" test -e "${RMPKG}/root/usr/share/nxd/releases.d"
+check "the session scans out on tegra-drm" grep -qx 'WLR_DRM_DEVICES=/dev/dri/by-path/platform-50000000.host1x-card' "${RMPKG}/root/etc/retrobox/labwc/environment"
+check "the session renders on nouveau" grep -qx 'WLR_RENDER_DRM_DEVICE=/dev/dri/by-path/platform-57000000.gpu-render' "${RMPKG}/root/etc/retrobox/labwc/environment"
+check "the games render on nouveau" grep -qx 'DRI_PRIME=platform-57000000_gpu' "${RMPKG}/root/etc/retrobox/labwc/environment"
+check "the session's first step is executable" test -x "${RMPKG}/root/etc/retrobox/labwc/autostart"
+check "the session turns the panel" grep -qx 'exec wlr-randr --output DSI-1 --transform 90' "${RMPKG}/root/etc/retrobox/labwc/autostart"
+check "LightDM starts the labwc session" grep -qx 'labwc_start = display-manager' "${RMPKG}/root/etc/retrobox/retrobox.ini.d/60-nxd-mainline.ini"
+check "quitting Retrobox powers off" grep -qx 'labwc_on_quit = poweroff' "${RMPKG}/root/etc/retrobox/retrobox.ini.d/60-nxd-mainline.ini"
+check "retrobox-greeter is LightDM's greeter" grep -qx 'greeter-session=retrobox-greeter' "${RMPKG}/root/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf"
+check "the greeter has its PAM service" grep -qx 'pam-service=retrobox-greeter' "${RMPKG}/root/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf"
+check "the greeter's X server draws on tegra-drm" grep -q 'Option "kmsdev" "/dev/dri/by-path/platform-50000000.host1x-card"' "${RMPKG}/root/etc/X11/xorg.conf.d/20-nxd-greeter.conf"
+check "the greeter logs into labwc" grep -q 'session      = retrobox-labwc' "${RMPKG}/DEBIAN/postinst"
+RMHOOK="${NXD_ROOT}/config/hooks/retrobox-mainline/10-retrobox-labwc.sh"
+check "the session is set up once the user exists" grep -q 'dpkg-reconfigure retrobox-session-labwc' "${RMHOOK}"
+check "the governors are left to the kernel" grep -q 's/^NXD_GOVERNOR=.*/NXD_GOVERNOR=no/' "${RMHOOK}"
+check "nxd-retrobox-mainline needs nxd-retrobox" grep -q 'nxd-retrobox (= @VERSION@), retrobox-session-labwc, retrobox-greeter, lightdm' "${RMPKG}/DEBIAN/control.in"
+check "the retrobox-mainline rebuild passes the variant and pre-releases" grep -q 'args=(--variant retrobox-mainline)' "${NXD_ROOT}/scripts/rebuild-retrobox-mainline.sh"
+check "the rebuild passes --prereleases to the rootfs" grep -q '"${rootfs_args\[@\]}"' "${NXD_ROOT}/scripts/rebuild-mainline.sh"
+check "fetch-releases finds lists outside releases.d" grep -qF 'packages/*/root/usr/share/nxd/*/${LIST_NAME}.list' "${NXD_ROOT}/scripts/fetch-releases.sh"
 check "nxd-perf.service runs the daemon" grep -qx 'ExecStart=/usr/local/bin/nxd-perf daemon' "${LABWC_OVERLAY}/etc/systemd/system/nxd-perf.service"
 check "polkit lets the console user run nxd-perf" grep -q 'exec.path">/usr/local/bin/nxd-perf<' "${LABWC_OVERLAY}/usr/share/polkit-1/actions/org.nxdebian.perf.policy"
 check "the labwc menu switches profiles" grep -q 'pkexec /usr/local/bin/nxd-perf set gobrrr' "${LABWC_OVERLAY}/etc/xdg/labwc/menu.xml"
@@ -155,7 +228,7 @@ check "file: URLs pin the empty origin" \
 
 # The compat suite
 check "compat pins allow the listed packages" \
-    grep -q -A2 '^Package: libpcre3$' <(render_compat_pins)
+    grep -Eq '^Package: libpcre3( |$)' <(render_compat_pins)
 check "compat pins never pick anything else" \
     grep -q 'Pin-Priority: -1' <(render_compat_pins)
 check "compat source file names the suite" \
@@ -200,6 +273,29 @@ check "L4T source file has the key and the component" \
 check "L4T source file honours the component" \
     grep -q 'Components: jammy' <(l4t_sources_file arm64 /etc/apt/keyrings/k.asc jammy)
 check "dry run runs the hooks" grep -q '10-machine-id.sh' <<< "${DRY}"
+check "dry run adds Moonlight's repository, with its key and pins" \
+    bash -c "grep -q 'nxd-moonlight-l4t.sources' <<< \"\$1\" && grep -q 'moonlight-l4t.asc' <<< \"\$1\" && grep -q '20-nxd-moonlight-l4t.pref' <<< \"\$1\"" _ "${DRY}"
+check "Moonlight is installed with nx-debian's packages (it needs nxd-qt6-compat)" \
+    grep -qx moonlight-qt "${tmp}/out/retrobox/stage/nxd-late-packages"
+check_not "...not before them" grep -qx moonlight-qt "${tmp}/out/retrobox/stage/nxd-packages"
+ML_SOURCES="$(repo_sources_file moonlight-l4t arm64)"
+ML_PINS="$(repo_pins moonlight-l4t)"
+check "Moonlight's source is the noble one" grep -qx 'Suites: noble' <<< "${ML_SOURCES}"
+check "...signed by its key" grep -qx 'Signed-By: /etc/apt/keyrings/moonlight-l4t.asc' <<< "${ML_SOURCES}"
+check "...and it only gives what Debian has not" grep -qx 'Pin: origin "dl.cloudsmith.io"' <<< "${ML_PINS}"
+check "...at priority 100" grep -qx 'Pin-Priority: 100' <<< "${ML_PINS}"
+check "Moonlight's key is in git and is the expected one" \
+    bash -c ". '${NXD_ROOT}/scripts/lib/common.sh'; verify_repo_key moonlight-l4t"
+check_not "an unknown repository is refused" \
+    bash -c ". '${NXD_ROOT}/scripts/lib/common.sh'; repo_setting nope REPO_URL"
+for variant in retrobox xfce; do
+    check "${variant} has Moonlight and the Megascript's tools" \
+        bash -c "grep -qx moonlight-qt <<< \"\$1\" && grep -qx yad <<< \"\$1\" && grep -qx software-properties-common <<< \"\$1\"" _ "$(variant_packages "${variant}")"
+    check "${variant} adds Moonlight's repository" test "$(variant_setting "${variant}" NXD_APT_REPOS)" = moonlight-l4t
+done
+check "software-properties-common comes from the compat suite" \
+    grep -q -A1 '^Package: .*software-properties-common' <(render_compat_pins)
+
 check "retrobox does not ship docs or kernel headers" grep -q 'dpkg.cfg.d' <<< "${DRY}"
 check "dpkg excludes list the headers" grep -q 'path-exclude=/usr/src/linux-headers-\*' <(dpkg_excludes_file retrobox)
 check "retrobox masks the apt timers" grep -q 'apt-daily.timer' <(variant_setting retrobox NXD_MASK_UNITS)
@@ -217,38 +313,85 @@ check "xfce has the gamepad-as-mouse packages" has_line "${XFCE}" "switch-joysti
 check "xfce has the joystick driver" has_line "${XFCE}" "xserver-xorg-input-joystick"
 check "retrobox drops the joystick Xorg config whatever package brings it" \
     grep -q 'path-exclude=/usr/share/X11/xorg.conf.d/\*joystick\*.conf' <(dpkg_excludes_file retrobox)
-check "retrobox keeps its data in /retrobox" grep -qx 'data_dir = /retrobox' \
-    "${NXD_ROOT}/config/overlay/retrobox/etc/retrobox/retrobox.ini.d/50-nxd.ini"
 check "retrobox preloads the theme, the bezels and the shaders" \
     test "$(variant_setting retrobox NXD_PRELOAD)" = "theme bezels shaders"
 check "retrobox runs in console mode" grep -qx 'console_mode = true' \
-    "${NXD_ROOT}/config/overlay/retrobox/etc/retrobox/retrobox.ini.d/50-nxd.ini"
+    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
 # shellcheck disable=SC2016
 check "console_mode is in the [core] section" \
     awk '/^\[/{section=$0} /^console_mode = true/{found=(section=="[core]")} END{exit !found}' \
-    "${NXD_ROOT}/config/overlay/retrobox/etc/retrobox/retrobox.ini.d/50-nxd.ini"
-check "the data dir is still in [paths]" bash -c "awk '/^\\[/{s=\$0} /^data_dir = \\/retrobox/{f=(s==\"[paths]\")} END{exit !f}' '${NXD_ROOT}/config/overlay/retrobox/etc/retrobox/retrobox.ini.d/50-nxd.ini'"
+    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
 check "retrobox confirms with the east button, as Nintendo pads do" grep -q 'name="InvertButtons" value="true"' \
-    "${NXD_ROOT}/config/overlay/retrobox/etc/skel/.config/retrobox/frontend/.emulationstation/es_settings.cfg"
-ESIN="${NXD_ROOT}/config/overlay/retrobox/etc/skel/.config/retrobox/frontend/.emulationstation/es_input.cfg"
+    "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg"
+ESIN="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_input.cfg"
 check "retrobox ships a configured keyboard, so ES never asks for one" grep -q 'deviceName="Keyboard" deviceGUID="-1"' "${ESIN}"
 check "retrobox ships the Switch Lite pad with Home as the hotkey" \
     grep -q 'deviceGUID="06004c277e05000023f1000000000000"' "${ESIN}"
 check "the pad has its hotkey" grep -q 'name="hotkey" type="button" id="11"' "${ESIN}"
-OBRC="${NXD_ROOT}/config/overlay/retrobox/etc/skel/.config/openbox/rc.xml"
-for key in XF86AudioRaiseVolume XF86AudioLowerVolume XF86AudioMute XF86PowerOff; do
-    check "Openbox takes ${key}" grep -q "keybind key=\"${key}\"" "${OBRC}"
-done
-check "the volume script is executable" test -x "${NXD_ROOT}/config/overlay/retrobox/usr/local/bin/nxd-volume"
+check_not "Openbox's rc.xml (volume and power keys) is the session's" \
+    test -e "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/openbox/rc.xml"
 check "the power button suspends the console" grep -qx 'HandlePowerKey=suspend' \
-    "${NXD_ROOT}/config/overlay/retrobox/etc/systemd/logind.conf.d/10-nxd-power.conf"
+    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/systemd/logind.conf.d/10-nxd-power.conf"
+PMHOOK="${NXD_ROOT}/packages/nxd-retrobox/root/usr/lib/systemd/system-sleep/nxd-picom"
+check "the hook that closes the compositor across a suspend is executable" test -x "${PMHOOK}"
+check "the hook records the user, environment and invocation before the suspend" grep -q 'nxd-picom.env' "${PMHOOK}"
+check "the hook kills picom outright before the suspend (SIGTERM took half a second)" grep -q 'kill -KILL "${pid}"' "${PMHOOK}"
+check "the hook reopens picom at the resume, as the user that ran it" grep -q 'runuser -u "${user}" -- env -i' "${PMHOOK}"
+check "the hook reopens picom with its environment and invocation" grep -q 'sh -c "${cmd}"' "${PMHOOK}"
+check "the hook leaves a session without picom alone" grep -qF 'pid="$(picom_pid)" || exit 0' "${PMHOOK}"
+check "the hook leaves a resumed picom alone" grep -qF 'if [ -n "$(picom_pid)" ]; then' "${PMHOOK}"
+
+# end-to-end, with a fake picom (a script that waits, and the kernel
+# calls it "picom") and a systemd-run stub: the pre hook records the user,
+# the environment and the invocation and kills it; the post hook reopens it
+# in a unit of its own, as the recorded user, with the recorded environment
+# and invocation, without -b (the unit lives as long as picom).
+check "the sleep hook closes the compositor and reopens it at the resume" bash -c '
+    PMHOOK="$1"
+    tmp="$(mktemp -d)"
+    trap "rm -rf \"${tmp}\"" EXIT
+    mkdir -p "${tmp}/bin" "${tmp}/state"
+    # a script: the kernel names its process after it, and it takes -b
+    printf "#!/bin/sh\nwhile :; do sleep 1; done\n" > "${tmp}/bin/picom"
+    chmod +x "${tmp}/bin/picom"
+    printf "#!/bin/sh\necho \"\$*\" >\""${tmp}"/run.log\"\n" > "${tmp}/bin/systemd-run"
+    printf "#!/bin/sh\nexit 0\n" > "${tmp}/bin/systemctl"
+    chmod +x "${tmp}/bin/systemd-run" "${tmp}/bin/systemctl"
+    PATH="${tmp}/bin:${PATH}" NXD_PICOM_STATE_DIR="${tmp}/state" bash -c "
+        env -i PATH=/usr/bin:/bin DISPLAY=:0 XAUTHORITY=x HOME=/home/user ${tmp}/bin/picom 600 -b &
+        pid=\$!
+        for _ in \$(seq 1 40); do grep -qx picom /proc/\${pid}/comm 2> /dev/null && break; sleep 0.25; done
+        ${PMHOOK} pre
+        ! grep -q ^State:.*[RS] /proc/\${pid}/status 2> /dev/null &&
+        grep -qx $(id -u) ${tmp}/state/nxd-picom.user &&
+        grep -q DISPLAY=:0 ${tmp}/state/nxd-picom.env &&
+        grep -q . ${tmp}/state/nxd-picom.cmd &&
+        ${PMHOOK} post &&
+        grep -q -- --unit=nxd-picom-resume ${tmp}/run.log && grep -q DISPLAY=:0 ${tmp}/run.log &&
+        grep -q -- --uid=$(id -u)[[:space:]] ${tmp}/run.log &&
+        grep -q picom.600\$ ${tmp}/run.log &&
+        ! ls ${tmp}/state/nxd-picom.* > /dev/null 2>&1
+    "
+' _ "${PMHOOK}"
+ESSET="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg"
+check "the theme's text is 125 %, for a small screen" grep -q 'name="FontScale" value="1.25"' "${ESSET}"
+check "the menus' text is 125 %" grep -q 'name="MenuFontScale" value="1.25"' "${ESSET}"
+RBINI="${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
+for folder in roms saves bios; do
+    check "the ${folder} are in the SD card" grep -qx "${folder}_dir = /sdcard/retrobox/${folder}" "${RBINI}"
+done
+check "they are in [paths]" bash -c "awk '/^\\[/{s=\$0} /^roms_dir = /{f=(s==\"[paths]\")} END{exit !f}' '${RBINI}'"
+check "the rest stays where Retrobox puts it" test -z "$(grep -E '^(data_dir|state_dir) *=' "${RBINI}" || true)"
+check "nothing sets or reads RETROBOX_CONFIGDIR any more" test -z "$(grep -rl 'RETROBOX_CONFIGDIR' "${NXD_ROOT}/config" "${NXD_ROOT}/packages" || true)"
+check "Retrobox's configuration is in /etc/retrobox only" test ! -e "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox-system-settings"
+check "the card's tools are installed" has_line "${RETROBOX}" "dosfstools"
 check "the retrobox data hook is executable" test -x "${NXD_ROOT}/config/hooks/retrobox/10-retrobox-data.sh"
 check "lightdm starts X without asking logind" \
-    grep -qx 'logind-check-graphical=false' "${NXD_ROOT}/config/overlay/common/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf"
+    grep -qx 'logind-check-graphical=false' "${NXD_ROOT}/packages/nxd-common/root/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf"
 # shellcheck disable=SC2016
 check "that option is in the [LightDM] section" \
     awk '/^\[/{section=$0} /^logind-check-graphical=false/{found=(section=="[LightDM]")} END{exit !found}' \
-    "${NXD_ROOT}/config/overlay/common/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf"
+    "${NXD_ROOT}/packages/nxd-common/root/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf"
 check "the console has killall and chvt" bash -c "grep -qx psmisc '${NXD_ROOT}/config/packages/base.list' && grep -qx kbd '${NXD_ROOT}/config/packages/base.list'"
 "${NXD}" rootfs --variant retrobox --dry-run --output "${tmp}/out1" > /dev/null 2>&1 || true
 check "the preload list is staged for retrobox" grep -qx shaders "${tmp}/out1/retrobox/stage/nxd-preload"

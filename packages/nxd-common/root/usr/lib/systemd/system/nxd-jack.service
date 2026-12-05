@@ -1,0 +1,15 @@
+[Unit]
+Description=Headphones in the jack, told to the sound card
+Documentation=https://github.com/manu-romero-411/nx-debian/blob/main/docs/packages.md
+# the codec's registers are read through debugfs
+After=sys-kernel-debug.mount sound.target
+Before=display-manager.service
+
+[Service]
+ExecStart=/usr/lib/nxd/jack
+# it exits by itself (0) where there is no rt5640 codec
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

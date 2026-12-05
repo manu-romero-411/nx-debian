@@ -20,20 +20,30 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the packages take their version from the tags
       - name: Install the tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck pylint jq
+          sudo apt-get install -y --no-install-recommends shellcheck pylint jq python3-evdev
       - name: shellcheck
-        run: shellcheck -x -S style nxd scripts/*.sh scripts/lib/*.sh config/hooks/*.sh config/hooks/*/*.sh config/pre-hooks/*.sh tests/*.sh
+        run: shellcheck -x -S style nxd .github/scripts/*.sh scripts/*.sh scripts/lib/*.sh config/hooks/*.sh config/hooks/*/*.sh config/pre-hooks/*.sh packages/*/root/usr/bin/* packages/*/root/usr/sbin/* $(grep -lE '^#!.*/(sh|bash)' packages/*/root/usr/lib/nxd/*) packages/*/DEBIAN/p*inst packages/*/DEBIAN/p*rm packages/*/root/etc/X11/Xsession.d/* packages/*/root/etc/retrobox/session.d/* packages/*/root/etc/retrobox/labwc/autostart tests/*.sh
       - name: pylint
-        run: pylint scripts/*.py config/overlay/mainline/usr/local/bin/nxd-perf
+        run: pylint scripts/*.py config/overlay/mainline/usr/local/bin/nxd-perf packages/nxd-retrobox/root/usr/share/nxd/retrobox/capture-button packages/nxd-retrobox/root/usr/share/nxd/retrobox/power-button packages/nxd-common/root/usr/lib/nxd/touch-slop
       - name: Lists, variants and dry runs
         run: tests/test-lists.sh
       - name: Release packages (fake GitHub API)
         run: tests/releases.sh
-      - name: Versions
-        run: tests/version.sh
+      - name: Version and publishing scripts (fake gh)
+        run: .github/scripts/ci-scripts-test.sh
+      - name: SD card partition
+        run: tests/sdcard.sh
+      - name: CPU governor (fake sysfs)
+        run: tests/governor.sh
+      - name: nx-debian's packages and nxd-update (fake GitHub API)
+        run: tests/packages.sh
+      - name: switch-rotate and switch-sensors (fake xrandr and xinput)
+        run: tests/xfce.sh
       - name: DT table images
         run: tests/dtimg.sh
       - name: Firmware from packages

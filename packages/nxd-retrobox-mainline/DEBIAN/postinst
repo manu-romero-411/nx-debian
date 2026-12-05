@@ -1,0 +1,16 @@
+#!/bin/sh
+# nxd-retrobox-mainline: retrobox-greeter logs into labwc's session
+# (retrobox-labwc) instead of its default, Openbox's: the session line of
+# /etc/retrobox/greeter.ini, the first time only (one written by hand stays).
+set -eu
+
+ini=/etc/retrobox/greeter.ini
+if [ "${1:-}" = configure ] && [ -z "${2:-}" ] && [ -f "${ini}" ] &&
+    ! grep -Eq '^[[:space:]]*session[[:space:]]*=' "${ini}"; then
+    if grep -Eq '^#[[:space:]]*session[[:space:]]*=' "${ini}"; then
+        sed -i -E '0,/^#[[:space:]]*session[[:space:]]*=.*/s//session      = retrobox-labwc/' "${ini}"
+    else
+        printf '\n[greeter]\nsession = retrobox-labwc\n' >> "${ini}"
+    fi
+fi
+exit 0

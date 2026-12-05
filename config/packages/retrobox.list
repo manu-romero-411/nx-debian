@@ -1,11 +1,14 @@
 # What the Retrobox variant adds to the base: the window manager and what the
 # session needs. retrobox-core, retrobox-emulationstation, retrobox-mangohud
-# and retrobox-overlay come from their own releases (config/releases) and bring
+# and retrobox-overlay come from their own releases (the releases.d list of
+# packages/nxd-retrobox) and bring
 # their dependencies with them; recommended packages are not installed, so the
 # ones Retrobox needs to look right are listed here.
 
 openbox
 xterm
+# The compositor of the session (vsync, the overlay over a game)
+picom
 
 # Fonts for EmulationStation and its menus, and the keep-the-screen-on hook
 fontconfig
@@ -37,3 +40,7 @@ libgl1
 libegl1
 libsdl2-2.0-0
 libv4l-0t64
+
+# gl, mesa and vk utils for retrobox graphics API detections
+mesa-utils
+vulkan-tools

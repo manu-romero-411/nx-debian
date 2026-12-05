@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Downloads the .deb packages of the latest release of every repository in a
-# list (config/releases/NAME.list) and verifies them against the SHA256SUMS of
+# list (NAME.list, in a folder of /usr/share/nxd of nx-debian's packages:
+# packages/*/root/usr/share/nxd/releases.d, the lists nxd-update reads on the
+# console, or another one, such as nxd-retrobox-mainline's list for
+# retrobox-update) and verifies them against the SHA256SUMS of
 # the release. The asset choice follows the install.sh of
 # retroboxproject.github.io: a package built for this CPU and Debian release,
 # else a generic one for the CPU, else an architecture-independent one.
 #
 #   fetch-releases.sh [--prereleases] NAME DEST_DIR
+#
+# A line of a list is a repository, optionally followed by the names of the
+# packages to take from its releases (all of them when none is given):
+#   RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-openbox
 #
 # Only the releases GitHub does not mark as pre-releases are used, unless
 # --prereleases (or NXD_PRERELEASES=1) asks for the newest release of each
@@ -13,7 +20,8 @@
 # releases lag behind them until it is finished.
 #
 # $GITHUB_TOKEN, when set, avoids the API rate limit. $NXD_GITHUB_API points
-# the script at another API (the tests use a local one).
+# the script at another API, $NXD_RELEASE_LISTS_DIR at another folder of lists
+# (the tests use both).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,8 +37,12 @@ if [[ "${1:-}" == "--prereleases" ]]; then
 fi
 LIST_NAME="${1:?usage: fetch-releases.sh [--prereleases] NAME DEST_DIR}"
 DEST="${2:?usage: fetch-releases.sh [--prereleases] NAME DEST_DIR}"
-LIST="${NXD_CONFIG_DIR}/releases/${LIST_NAME}.list"
-[[ -f "${LIST}" ]] || die "no release list: ${LIST}"
+if [[ -n "${NXD_RELEASE_LISTS_DIR:-}" ]]; then
+    LIST="${NXD_RELEASE_LISTS_DIR}/${LIST_NAME}.list"
+else
+    LIST="$(compgen -G "${NXD_ROOT}/packages/*/root/usr/share/nxd/*/${LIST_NAME}.list" | head -n 1 || true)"
+fi
+[[ -f "${LIST}" ]] || die "no release list ${LIST_NAME}.list in packages/*/root/usr/share/nxd/*"
 need_cmd curl "install curl"
 need_cmd jq "install jq"
 need_cmd sha256sum "install coreutils"
@@ -99,11 +111,20 @@ verify() {
         die "checksum mismatch for ${name} (expected ${expected}, got ${actual})"
 }
 
+# only PACKAGE...: names on stdin; prints those of these packages (all with none).
+only() {
+    local name
+    while IFS= read -r name; do
+        if (($# == 0)) || [[ " $* " == *" ${name%%_*} "* ]]; then printf '%s\n' "${name}"; fi
+    done
+}
+
 mkdir -p "${DEST}"
-while IFS= read -r repo; do
-    repo="${repo%%#*}"
-    repo="${repo//[[:space:]]/}"
-    [[ -n "${repo}" ]] || continue
+while IFS= read -r line; do
+    line="${line%%#*}"
+    read -r repo packages <<< "${line}" || true
+    [[ -n "${repo:-}" ]] || continue
+    read -r -a wanted_packages <<< "${packages:-}" || true
     if [[ "${PRERELEASES}" == "1" ]]; then
         # the newest published release, pre-release or not (never a draft)
         json="$(api_get "${API}/repos/${repo}/releases?per_page=30" | jq '[.[] | select(.draft != true)][0]')" ||
@@ -117,7 +138,7 @@ while IFS= read -r repo; do
     [[ -n "${tag}" ]] || die "${repo} has no release"
     kind="$(jq -r 'if .prerelease then " (pre-release)" else "" end' <<< "${json}")"
     mapfile -t names < <(jq -r '.assets[].name' <<< "${json}")
-    mapfile -t chosen < <(printf '%s\n' "${names[@]}" | select_assets) || true
+    mapfile -t chosen < <(printf '%s\n' "${names[@]}" | select_assets | only "${wanted_packages[@]}") || true
     if ((${#chosen[@]} == 0)); then
         warn "assets of ${repo} ${tag}: ${names[*]}"
         die "${repo} ${tag} has no .deb for ${NXD_ARCH} (looking for ${NXD_ARCH} or all, tag ${TAG_RE})"

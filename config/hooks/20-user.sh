@@ -24,9 +24,19 @@ for group in sudo adm systemd-journal audio video input render plugdev netdev bl
     fi
 done
 
+# The group whose members sudo lets update the system and install packages
+# without a password (retrobox-system-settings' sudoers.d/retrobox-nopasswd).
+groupadd --system --force retrobox
+usermod --append --groups retrobox "${name}"
+# The same for nxd-update (nxd-common's sudoers.d/nxd-update and its polkit
+# rule); nxd-common made the group already.
+groupadd --system --force nxd
+usermod --append --groups nxd "${name}"
+
 # Straight into the session of the variant, when there is a display manager:
-# lightdm takes the name of an X session, greetd the command that starts one.
-if [ -n "${session}" ] && [ -d /etc/greetd ]; then
+# lightdm takes the name of a session (X11 or Wayland), greetd the command
+# that starts one.
+if [ -n "${session}" ] && [ -d /etc/greetd ] && [ ! -d /etc/lightdm ]; then
     if ! command -v "${session}" > /dev/null 2>&1; then
         echo "20-user: warning: no ${session} command for greetd" >&2
     fi
@@ -46,8 +56,9 @@ command = "/usr/sbin/agreety --cmd ${session}"
 user = "_greetd"
 EOF
 elif [ -n "${session}" ] && [ -d /etc/lightdm ]; then
-    if [ ! -e "/usr/share/xsessions/${session}.desktop" ]; then
-        echo "20-user: warning: no /usr/share/xsessions/${session}.desktop" >&2
+    if [ ! -e "/usr/share/xsessions/${session}.desktop" ] \
+        && [ ! -e "/usr/share/wayland-sessions/${session}.desktop" ]; then
+        echo "20-user: warning: no ${session}.desktop in /usr/share/xsessions or /usr/share/wayland-sessions" >&2
     fi
     mkdir -p /etc/lightdm/lightdm.conf.d
     cat > /etc/lightdm/lightdm.conf.d/50-nxd-autologin.conf << EOF

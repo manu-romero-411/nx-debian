@@ -17,6 +17,33 @@ ca-certificates
 # Remote access (also makes nvfb generate the host keys on the first boot)
 openssh-server
 
+# A text editor, and the dialog frontend of debconf (without it, apt falls back
+# to a plain prompt and complains about every package that asks something)
+nano
+whiptail
+# The system at a glance, in a terminal or over ssh
+fastfetch
+
+# Disks and filesystems: what GParted needs and suggests, so that any
+# partition can be checked, resized or made from the console (nxd-growfs uses
+# e2fsprogs to grow the root filesystem on the first boot). Not dmraid (it
+# brings up fake RAID sets at boot) nor reiserfsprogs/reiser4progs.
+parted
+fdisk
+gdisk
+e2fsprogs
+dosfstools
+exfatprogs
+mtools
+ntfs-3g
+btrfs-progs
+xfsprogs
+f2fs-tools
+jfsutils
+udftools
+gpart
+dmsetup
+kpartx
 # Network and Bluetooth
 network-manager
 iproute2
@@ -25,6 +52,10 @@ iw
 rfkill
 wireless-regdb
 bluez
+# The initramfs of switch-bsp runs the rootfs's xxd (chroot) to read the
+# Bluetooth address in the BCM4356A3 firmware; without it, it rewrites the
+# address on every boot
+xxd
 
 # Audio (the per-user PulseAudio the current image already uses)
 alsa-utils
@@ -33,9 +64,10 @@ pulseaudio
 pulseaudio-utils
 pulseaudio-module-bluetooth
 
-# Replaces the hand-made zram setup of the old build.sh
-systemd-zram-generator
-
 # Console tools for diagnosing on the device (killall, chvt)
 psmisc
 kbd
+# The font of the text consoles (Terminus 8x16: nxd-common sets it)
+console-setup
+# The locales (the common ones of Europe: nxd-common has them generated)
+locales

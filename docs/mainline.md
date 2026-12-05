@@ -95,6 +95,14 @@ own go in `config/kernel/patches/`:
 - `0006-tegra210b01-dfll-2091.patch`: on Mariko, the DFLL opened to 2091
   MHz (`nvidia,dfll-max-freq-khz`), past the 1963.5 MHz the speedo table
   gives most parts; their voltage tables go to 2397. `nxd-perf` caps it.
+- `0007-vali-audio-pins.patch`: on the Lite, the RT5639 power enable (PZ4),
+  AUD_MCLK and the I2S1 pins, set as L4T has them. The bootloader leaves them
+  tristated, so the codec never powered up, read back ID 0 and kept the
+  sound card from probing. The UCM profile for the card (driver
+  `tegra-ape`) is in `config/overlay/mainline/usr/share/alsa/ucm2`: it routes
+  ADMAIF1 to I2S1 and has Speaker, Headphones and Headset devices. The
+  machine driver gives the codec no jack, so headphones are not detected and
+  the output is picked by hand.
 
 ### 2. Boot on the Lite (boots to XFCE)
 
@@ -214,7 +222,7 @@ the 2017 one). The service picks up a change within two seconds.
 | Built-in controls | joycon-serdev | to check |
 | Wi-Fi (BCM4356) | brcmfmac | works with `0004`: Debian firmware, Switchroot NVRAM |
 | Bluetooth (BCM4356) | hci_bcm | to check |
-| Audio (RT5639) | tegra210 AHUB, rt5640 | to check |
+| Audio (RT5639) | tegra210 AHUB, rt5640 | to check with `0007` and the UCM profile |
 | Battery, charger | max17042, bq24190 | works: read by `nxd-perf` |
 | Video decoding | NVDEC | to check |
 | Fan, thermal | pwm-fan, soctherm | to check |

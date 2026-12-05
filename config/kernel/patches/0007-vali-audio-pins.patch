@@ -1,0 +1,89 @@
+From aa1796c8e08522ee72b2611ae4a363e97c95c923 Mon Sep 17 00:00:00 2001
+From: Manu Romero <manu@nx-debian>
+Date: Sat, 5 Dec 2026 00:08:15 +0000
+Subject: [PATCH] arm64: dts: tegra210b01-vali: drive the audio codec pins
+
+The bootloader leaves PZ4 (RT5639 LDO1 enable), AUD_MCLK and the
+I2S1 pins tristated, so the codec never powers up and reads back
+ID 0. Set them as L4T does.
+---
+ .../boot/dts/nvidia/tegra210b01-vali.dts      | 56 ++++++++++++++++++-
+ 1 file changed, 55 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+index 367294c56..de3a8a743 100644
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01-vali.dts
+@@ -210,7 +210,10 @@ pinmux@700008d4 {
+ 		 * - the Wi-Fi pins are tristated, so the WL_REG_ON hog (PH1)
+ 		 *   never reaches the BCM4356 and its PCIe link stays down;
+ 		 * - the touch screen interrupt (PX1, level low) has no
+-		 *   pull-up, so it fires all the time.
++		 *   pull-up, so it fires all the time;
++		 * - the codec power enable (PZ4) and the I2S1 and MCLK pins
++		 *   are tristated, so the RT5639 never powers up and reads
++		 *   back ID 0.
+ 		 */
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&vali_default>;
+@@ -251,6 +254,57 @@ wifi_wake_ap_ph2 {
+ 				nvidia,tristate = <TEGRA_PIN_ENABLE>;
+ 				nvidia,enable-input = <TEGRA_PIN_ENABLE>;
+ 			};
++
++			/* Audio codec (RT5639) LDO1 enable, held high by the driver */
++			pz4 {
++				nvidia,pins = "pz4";
++				nvidia,function = "rsvd1";
++				nvidia,pull = <TEGRA_PIN_PULL_DOWN>;
++				nvidia,tristate = <TEGRA_PIN_DISABLE>;
++				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
++			};
++
++			/* Audio codec MCLK */
++			aud_mclk_pbb0 {
++				nvidia,pins = "aud_mclk_pbb0";
++				nvidia,function = "aud";
++				nvidia,pull = <TEGRA_PIN_PULL_NONE>;
++				nvidia,tristate = <TEGRA_PIN_DISABLE>;
++				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
++			};
++
++			/* I2S1 to the audio codec */
++			dap1_fs_pb0 {
++				nvidia,pins = "dap1_fs_pb0";
++				nvidia,function = "i2s1";
++				nvidia,pull = <TEGRA_PIN_PULL_NONE>;
++				nvidia,tristate = <TEGRA_PIN_DISABLE>;
++				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
++			};
++
++			dap1_din_pb1 {
++				nvidia,pins = "dap1_din_pb1";
++				nvidia,function = "i2s1";
++				nvidia,pull = <TEGRA_PIN_PULL_DOWN>;
++				nvidia,tristate = <TEGRA_PIN_ENABLE>;
++				nvidia,enable-input = <TEGRA_PIN_ENABLE>;
++			};
++
++			dap1_dout_pb2 {
++				nvidia,pins = "dap1_dout_pb2";
++				nvidia,function = "i2s1";
++				nvidia,pull = <TEGRA_PIN_PULL_NONE>;
++				nvidia,tristate = <TEGRA_PIN_DISABLE>;
++				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
++			};
++
++			dap1_sclk_pb3 {
++				nvidia,pins = "dap1_sclk_pb3";
++				nvidia,function = "i2s1";
++				nvidia,pull = <TEGRA_PIN_PULL_NONE>;
++				nvidia,tristate = <TEGRA_PIN_DISABLE>;
++				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
++			};
+ 		};
+ 
+ 		vali_bm92_default: vali-bm92-default {
+-- 
+2.43.0
+

@@ -15,6 +15,13 @@
 # service, nxd-picom-resume (see the post step). The markers are
 # in /run, which is tmpfs: an interrupted suspend leaves none behind.
 #
+# Where retrobox-session-openbox runs picom as the user unit
+# retrobox-picom.service, that is what is stopped before the suspend and started
+# again after the resume (as root, with systemctl --user -M UID@.host, after the
+# same second's wait for the display); the rest of this, which finds the picom
+# by its process and reopens it with its environment and invocation, is for a
+# session whose picom is not that unit (an older retrobox-session-openbox).
+#
 # The markers live in the variable NXD_PICOM_STATE_DIR (/run by default):
 # tests point it at a scratch folder.
 
@@ -27,6 +34,50 @@ STATE_DIR="${NXD_PICOM_STATE_DIR:-/run}"
 ENV="${STATE_DIR}/nxd-picom.env"
 USER="${STATE_DIR}/nxd-picom.user"
 CMD="${STATE_DIR}/nxd-picom.cmd"
+UNIT="retrobox-picom.service"
+UNITS="${STATE_DIR}/nxd-picom.units"
+RUNTIME_DIR="${NXD_PICOM_RUNTIME_DIR:-/run/user}"
+
+# unit_active UID: whether that user's retrobox-picom.service is running
+unit_active() {
+    systemctl --user -M "$1@.host" is-active --quiet "${UNIT}" 2>/dev/null
+}
+
+# unit_pre: kills the picom unit of every user that has one running (outright,
+# as below: SIGTERM took half a second) and notes whose it was in ${UNITS}
+unit_pre() {
+    local dir uid
+    rm -f "${UNITS}"
+    for dir in "${RUNTIME_DIR}"/*; do
+        uid="${dir##*/}"
+        [ -d "${dir}" ] && [ "${uid}" -ge 0 ] 2>/dev/null || continue
+        unit_active "${uid}" || continue
+        echo "${uid}" >> "${UNITS}"
+        systemctl --user -M "${uid}@.host" kill --signal=KILL "${UNIT}" 2>/dev/null || true
+        for _ in 1 2 3 4 5; do
+            unit_active "${uid}" || break
+            sleep 0.05
+        done
+    done
+}
+
+# unit_post: starts again the units unit_pre killed, in a transient service of
+# the system's so that the resume does not wait for them, and systemd does not
+# kill them with systemd-suspend.service when it ends
+unit_post() {
+    local uid
+    [ -r "${UNITS}" ] || return 0
+    while read -r uid; do
+        [ -n "${uid}" ] || continue
+        unit_active "${uid}" && continue
+        # shellcheck disable=SC2016 # expanded by that sh, not by this one
+        systemd-run --no-block --collect --quiet --unit="nxd-picom-resume-${uid}" \
+            -- sh -c 'sleep "$0"; exec systemctl --user -M "$1@.host" start "$2"' \
+            "${NXD_PICOM_RESUME_DELAY:-1}" "${uid}" "${UNIT}" ||
+            echo "nxd-picom: could not start ${UNIT} again for ${uid}" >&2
+    done < "${UNITS}"
+    rm -f "${UNITS}"
+}
 
 # running PID: whether the process is there and not a zombie (one that has
 # ended and is not reaped yet)
@@ -49,6 +100,11 @@ picom_pid() {
     done
     return 1
 }
+
+case "${1}" in
+pre) unit_pre ;;
+post) unit_post ;;
+esac
 
 case "${1}" in
 pre)

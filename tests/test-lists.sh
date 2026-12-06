@@ -265,9 +265,9 @@ check "the sleep hook closes the compositor and reopens it at the resume" bash -
     printf "#!/bin/sh\nwhile :; do sleep 1; done\n" > "${tmp}/bin/picom"
     chmod +x "${tmp}/bin/picom"
     printf "#!/bin/sh\necho \"\$*\" >\""${tmp}"/run.log\"\n" > "${tmp}/bin/systemd-run"
-    printf "#!/bin/sh\nexit 0\n" > "${tmp}/bin/systemctl"
+    printf "#!/bin/sh\ncase \"\$*\" in *is-active*) exit 1 ;; esac\nexit 0\n" > "${tmp}/bin/systemctl"
     chmod +x "${tmp}/bin/systemd-run" "${tmp}/bin/systemctl"
-    PATH="${tmp}/bin:${PATH}" NXD_PICOM_STATE_DIR="${tmp}/state" bash -c "
+    PATH="${tmp}/bin:${PATH}" NXD_PICOM_STATE_DIR="${tmp}/state" NXD_PICOM_RUNTIME_DIR="${tmp}/none" bash -c "
         env -i PATH=/usr/bin:/bin DISPLAY=:0 XAUTHORITY=x HOME=/home/user ${tmp}/bin/picom 600 -b &
         pid=\$!
         for _ in \$(seq 1 40); do grep -qx picom /proc/\${pid}/comm 2> /dev/null && break; sleep 0.25; done
@@ -282,6 +282,47 @@ check "the sleep hook closes the compositor and reopens it at the resume" bash -
         grep -q picom.600\$ ${tmp}/run.log &&
         ! ls ${tmp}/state/nxd-picom.* > /dev/null 2>&1
     "
+' _ "${PMHOOK}"
+# with the compositor as the user unit retrobox-picom.service (a systemctl that
+# knows the unit as running until it is killed): the pre hook kills it, as the
+# user that has it, and the post hook starts it again in a unit of its own
+check "the sleep hook stops the compositor unit and starts it again at the resume" bash -c '
+    PMHOOK="$1"
+    tmp="$(mktemp -d)"
+    trap "rm -rf \"${tmp}\"" EXIT
+    mkdir -p "${tmp}/bin" "${tmp}/state" "${tmp}/run/1234" "${tmp}/run/not-a-user"
+    touch "${tmp}/active"
+    cat > "${tmp}/bin/systemctl" << STUB
+#!/bin/sh
+echo "\$*" >> "${tmp}/systemctl.log"
+case "\$*" in
+    *is-active*) [ -e "${tmp}/active" ] ;;
+    *kill*) rm -f "${tmp}/active" ;;
+esac
+STUB
+    printf "#!/bin/sh\necho \"\$*\" > \"${tmp}/run.log\"\n" > "${tmp}/bin/systemd-run"
+    chmod +x "${tmp}/bin/systemctl" "${tmp}/bin/systemd-run"
+    PATH="${tmp}/bin:${PATH}" NXD_PICOM_STATE_DIR="${tmp}/state" NXD_PICOM_RUNTIME_DIR="${tmp}/run" \
+        bash -c "
+        ${PMHOOK} pre &&
+        grep -qx -- \"--user -M 1234@.host kill --signal=KILL retrobox-picom.service\" ${tmp}/systemctl.log &&
+        grep -qx 1234 ${tmp}/state/nxd-picom.units &&
+        ${PMHOOK} post &&
+        grep -q -- --unit=nxd-picom-resume-1234 ${tmp}/run.log &&
+        grep -q \"1234 retrobox-picom.service\\\$\" ${tmp}/run.log &&
+        ! ls ${tmp}/state/nxd-picom.* > /dev/null 2>&1
+    "
+' _ "${PMHOOK}"
+check "...and leaves alone a user who has no compositor unit running" bash -c '
+    PMHOOK="$1"
+    tmp="$(mktemp -d)"
+    trap "rm -rf \"${tmp}\"" EXIT
+    mkdir -p "${tmp}/bin" "${tmp}/state" "${tmp}/run/1234"
+    printf "#!/bin/sh\ncase \"\$*\" in *is-active*) exit 1 ;; esac\necho \"\$*\" >> \"${tmp}/systemctl.log\"\n" > "${tmp}/bin/systemctl"
+    printf "#!/bin/sh\ntouch \"${tmp}/started\"\n" > "${tmp}/bin/systemd-run"
+    chmod +x "${tmp}/bin/systemctl" "${tmp}/bin/systemd-run"
+    PATH="${tmp}/bin:${PATH}" NXD_PICOM_STATE_DIR="${tmp}/state" NXD_PICOM_RUNTIME_DIR="${tmp}/run" \
+        bash -c "${PMHOOK} pre && ${PMHOOK} post && [ ! -e ${tmp}/started ] && [ ! -e ${tmp}/systemctl.log ]"
 ' _ "${PMHOOK}"
 ESSET="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg"
 check "the theme's text is 125 %, for a small screen" grep -q 'name="FontScale" value="1.25"' "${ESSET}"

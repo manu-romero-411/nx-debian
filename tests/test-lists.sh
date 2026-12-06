@@ -176,6 +176,7 @@ check "quitting Retrobox powers off" grep -qx 'labwc_on_quit = poweroff' "${RMPK
 check "retrobox-greeter is LightDM's greeter" grep -qx 'greeter-session=retrobox-greeter' "${RMPKG}/root/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf"
 check "the greeter has its PAM service" grep -qx 'pam-service=retrobox-greeter' "${RMPKG}/root/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf"
 check "the greeter's X server draws on tegra-drm" grep -q 'Option "kmsdev" "/dev/dri/by-path/platform-50000000.host1x-card"' "${RMPKG}/root/etc/X11/xorg.conf.d/20-nxd-greeter.conf"
+check "suspend does not freeze user.slice before the hooks" grep -qx 'Environment=SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=false' "${NXD_ROOT}/packages/nxd-common/root/etc/systemd/system/systemd-suspend.service.d/nxd-nofreeze.conf"
 check "PipeWire's quantum is 1024" grep -Eq '^ +default.clock.min-quantum += 1024$' "${RMPKG}/root/etc/pipewire/pipewire.conf.d/50-nxd-quantum.conf"
 check "PipeWire gets realtime priority" has_line "${RBML}" rtkit
 check "the greeter logs into labwc" grep -q 'session      = retrobox-labwc' "${RMPKG}/DEBIAN/postinst"

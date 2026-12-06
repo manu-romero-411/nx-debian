@@ -24,6 +24,11 @@
 # LightDM's greeter is up (${XDG_RUNTIME_DIR}/retrobox/sound-off exists): the
 # session's sound stays off under the greeter, and it wakes them at the unlock.
 #
+# The hook runs while the user's programs still run: nxd-common's drop-in for
+# systemd-suspend.service (systemd-suspend.service.d/nxd-nofreeze.conf) turns
+# off systemd's freezing of user.slice before the hooks, which would leave
+# the sound server unable to answer.
+#
 # NXD_AUDIO_RUNTIME_DIR (/run/user), NXD_AUDIO_FOREGROUND (watch here, not in
 # a service), NXD_AUDIO_TRIES (20) and NXD_AUDIO_DELAY (0.5) are for the tests.
 
@@ -88,6 +93,8 @@ for dir in "${runtime}"/*; do
             continue
         fi
     fi
-    runuser -u "${user}" -- env XDG_RUNTIME_DIR="${dir}" sh -c "${USER_SCRIPT}" _ "$1" "${tries}" "${delay}" || true
+    # A sound server that does not answer (frozen, hung) must not hold the
+    # suspend: three seconds at most.
+    timeout 3 runuser -u "${user}" -- env XDG_RUNTIME_DIR="${dir}" sh -c "${USER_SCRIPT}" _ "$1" "${tries}" "${delay}" || true
 done
 exit 0

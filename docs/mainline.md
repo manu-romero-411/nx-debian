@@ -353,6 +353,15 @@ kernel would need the Tegra210 suspend support that never reached mainline
 (clocks, pinmux, the EMC retrained on wake) and the firmware path hekate
 sets up for L4T.
 
+systemd 256 and later freeze `user.slice` before the sleep hooks run, and
+the hook `nxd-audio` then waits for the user's sound server (PulseAudio or
+PipeWire) to answer `pactl`: it never does, the suspend never starts and the
+screen stays dark (the backlight hook has already turned it off).
+`nxd-common`'s drop-in `systemd-suspend.service.d/nxd-nofreeze.conf` sets
+`SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=false`, and the hook gives `pactl` three
+seconds at most. The kernel freezes the user space anyway when the suspend
+begins.
+
 brcmfmac hangs in its suspend callback (`wiphy_suspend`), so
 `/usr/lib/systemd/system-sleep/nxd-wifi` unloads it before a suspend and
 loads it again after; NetworkManager reconnects.

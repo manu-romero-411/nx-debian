@@ -435,6 +435,14 @@ option is ignored. If the screen is still black after that, the logs are
   - **If there is none** (or it does not mount), `/sdcard` stays a folder of the
     root filesystem and the files go there: Retrobox keeps working, but the files
     are not on the card. The journal says so (`journalctl -u nxd-sdcard`).
+  - **Other mounts of the partition.** The options of a FAT mount are the
+    partition's, the ones of its first mount, and the mainline image's
+    initramfs mounts it first (`/.boot`, and `/boot/switchroot`, the folder of
+    the kernel's files) with root's. So `nxd-sdcard` unmounts those, mounts the
+    card in `/sdcard` with the user's options, and mounts `/.boot` and
+    `/boot/switchroot` again as binds of it: one mount, one set of options.
+    The partition is not checked while it is mounted, either. If it cannot be
+    mounted for the user, it is mounted as it was and the journal says so.
   - **Mount options:** `uid`/`gid` of the user, `umask=0022`, `flush` (writes go
     out early: the card is taken out and the console turned off without
     asking), `noatime`, `nosuid`, `nodev`, `quiet`, `utf8` (not `iocharset=utf8`: the L4T

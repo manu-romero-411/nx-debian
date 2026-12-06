@@ -132,5 +132,57 @@ dirtycheck "a dirty FAT16 is" 0 FAT16
 dirtycheck "an unknown FAT is checked" 0 ""
 rm -f "${fat}"
 
+# The mounts the initramfs made of the partition (/.boot, /boot/switchroot)
+# share their options with a new mount: they are let go and put back as binds.
+cat > "${tmp}/mountinfo" << 'MOUNTINFO'
+36 35 8:2 / / rw,relatime shared:1 - ext4 /dev/mmcblk0p2 rw
+40 35 179:1 /switchroot/debian-mainline /boot/switchroot rw,relatime shared:15 - vfat /dev/mmcblk0p1 rw
+76 35 179:1 / /.boot rw,nosuid,nodev,noatime shared:14 - vfat /dev/mmcblk0p1 rw
+77 35 179:1 / /mnt/with\040space rw shared:14 - vfat /dev/mmcblk0p1 rw
+78 35 0:50 / /run rw - tmpfs tmpfs rw
+MOUNTINFO
+got="$("${SCRIPT}" --mounts /dev/mmcblk0p1 "${tmp}/mountinfo" | tr '\n' ';')"
+if [[ "${got}" == "/switchroot/debian-mainline /boot/switchroot;/ /.boot;" ]]; then
+    ok "the partition's mounts are found (not other devices', not escaped paths)"
+else
+    bad "the partition's mounts are found: got '${got}'"
+fi
+
+# The whole run, with the commands that touch the system stubbed: they only
+# record what they were asked.
+mkdir -p "${tmp}/bin" "${tmp}/sdcard/switchroot/debian-mainline"
+calls="${tmp}/calls"
+: > "${calls}"
+for cmd in mount umount sync install fsck.vfat; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s"\n' "${cmd}" "${calls}" > "${tmp}/bin/${cmd}"
+done
+# findmnt: a target is mounted once a mount was asked for it
+# shellcheck disable=SC2016 # $2 is for the stub
+printf '#!/bin/sh\ngrep -q "^mount .* $2$" "%s" 2> /dev/null\n' "${calls}" > "${tmp}/bin/findmnt"
+cat > "${tmp}/bin/lsblk" << 'STUB'
+#!/bin/sh
+case "$*" in
+    *-bnP*) cat << 'LSBLK'
+NAME="mmcblk0" PKNAME="" FSTYPE="" SIZE="512110190592"
+NAME="mmcblk0p1" PKNAME="mmcblk0" FSTYPE="vfat" SIZE="137438953472"
+NAME="mmcblk0p2" PKNAME="mmcblk0" FSTYPE="ext4" SIZE="16106127360"
+LSBLK
+        ;;
+    *FSTYPE*) echo vfat ;;
+esac
+STUB
+chmod +x "${tmp}"/bin/*
+NXD_SDCARD_MOUNTPOINT="${tmp}/sdcard" NXD_MOUNTINFO="${tmp}/mountinfo" PATH="${tmp}/bin:${PATH}" \
+    sh "${SCRIPT}" > /dev/null 2>&1 || true
+order="$(grep -E '^(umount|mount) ' "${calls}" | sed "s|${tmp}/sdcard|SD|g" | tr '\n' ';' || true)"
+want="umount /boot/switchroot;umount /.boot;"
+want+="mount -t vfat -o rw,noatime,nosuid,nodev,uid=1000,gid=1000,umask=0022,flush,utf8,shortname=mixed,errors=remount-ro,quiet /dev/mmcblk0p1 SD;"
+want+="mount --bind SD /.boot;mount --bind SD/switchroot/debian-mainline /boot/switchroot;"
+if [[ "${order}" == "${want}" ]]; then
+    ok "the partition's mounts are let go, it is mounted for the user, and they are bound back"
+else
+    bad "mount order: got '${order}'"
+fi
+
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [[ "${FAIL}" -eq 0 ]]

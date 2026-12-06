@@ -9,6 +9,9 @@
 #   nxd-sdcard --dirty FILE VERSION
 #                               whether the FAT in FILE has its dirty bit
 #                               set (exit status), for the tests
+#   nxd-sdcard --mounts DEV FILE
+#                               the mounts of DEV in FILE (a mountinfo), as
+#                               `ROOT TARGET` lines, for the tests
 #
 # The partition is not looked for by label or number (they differ from one
 # card to the next): it is a FAT32 partition of the disk the system booted from,
@@ -17,10 +20,17 @@
 # can name it: SDCARD_DEVICE=LABEL=..., UUID=..., PARTUUID=... or /dev/...
 # Without a FAT32 partition, /sdcard stays a plain folder of the root filesystem,
 # so Retrobox still has a place for its files.
+#
+# A FAT partition has one set of options (uid, gid, umask) for all its mounts,
+# the ones of the first mount: the mainline image's initramfs has already
+# mounted this partition (in /.boot, and /boot/switchroot for the kernel's
+# files) with root's, so a mount in /sdcard would be root's too and the user
+# could not write. The partition's mounts are let go first, and put back
+# afterwards as bind mounts of /sdcard: one mount, one set of options.
 set -eu
 
-mountpoint=/sdcard
-conf=/etc/nxd/sdcard.conf
+mountpoint="${NXD_SDCARD_MOUNTPOINT:-/sdcard}"
+conf="${NXD_SDCARD_CONF:-/etc/nxd/sdcard.conf}"
 folders="roms bios saves"
 
 log() {
@@ -41,6 +51,48 @@ dirty() {
     esac
     byte="$(od -An -tu1 -j "${offset}" -N 1 "$1" 2> /dev/null | tr -d ' ')"
     [ -z "${byte}" ] || [ $((byte & 1)) -eq 1 ]
+}
+
+# mounts_of DEVICE [MOUNTINFO]: `ROOT TARGET` of every mount of DEVICE (ROOT is
+# the directory of the filesystem that is mounted, / or a folder of it), from
+# /proc/self/mountinfo. Paths with spaces or other escapes are left alone.
+mounts_of() {
+    awk -v dev="$1" '
+        {
+            for (i = 7; i <= NF && $i != "-"; i++) { }
+            if ($(i + 2) == dev && $4 !~ /\\/ && $5 !~ /\\/) print $4, $5
+        }' "${2:-${NXD_MOUNTINFO:-/proc/self/mountinfo}}"
+}
+
+# release_device DEVICE: unmount every mount of DEVICE, the deepest first, and
+# keep what they were in ${released}, for rebind_mounts
+release_device() {
+    released="$(mounts_of "$1")"
+    [ -n "${released}" ] || return 0
+    sync
+    printf '%s\n' "${released}" | sort -k2,2r | while IFS=' ' read -r _ target; do
+        if umount "${target}" 2> /dev/null; then
+            log "${target} let go of $1"
+        else
+            log "cannot unmount ${target}: $1 keeps the options it has there"
+        fi
+    done
+}
+
+# rebind_mounts: put back what release_device took, as bind mounts of the
+# partition in ${mountpoint}
+rebind_mounts() {
+    [ -n "${released}" ] || return 0
+    printf '%s\n' "${released}" | sort -k2,2 | while IFS=' ' read -r root target; do
+        [ "${target}" != "${mountpoint}" ] || continue
+        findmnt -n "${target}" > /dev/null 2>&1 && continue
+        if [ "${root}" = / ]; then source="${mountpoint}"; else source="${mountpoint}${root}"; fi
+        if [ -d "${source}" ] && mount --bind "${source}" "${target}"; then
+            log "${target} is ${source}"
+        else
+            log "cannot put ${target} back (${source})"
+        fi
+    done
 }
 
 # field LINE KEY: the value of KEY in a line of `lsblk -P`
@@ -119,6 +171,10 @@ case "${1:-}" in
         dirty "$2" "$3"
         exit
         ;;
+    --mounts)
+        mounts_of "$2" "$3"
+        exit
+        ;;
     --umount)
         # at shutdown, after the sessions: whatever still holds the partition
         # is asked to end; if it is still busy, it is made read-only, which
@@ -172,8 +228,11 @@ else
     [ -z "${name}" ] || device="/dev/${name}"
 fi
 
+released=""
 if [ -n "${device}" ]; then
     fstype="$(lsblk -no FSTYPE "${device}" 2> /dev/null | head -n 1)"
+    # before the check too: a mounted partition is not checked
+    release_device "${device}"
     # what a power cut leaves; a failure here is not one of the mount. Only
     # when the dirty bit says so, and for two minutes at most: a whole check of
     # a big card takes much longer, and the console's session waits for this.
@@ -194,10 +253,16 @@ if [ -n "${device}" ]; then
     if mount -t "${fstype:-vfat}" -o "${options}" "${device}" "${mountpoint}" \
         || mount -t "${fstype:-vfat}" -o "rw,noatime,uid=${uid},gid=${gid},umask=0022" "${device}" "${mountpoint}"; then
         log "${device} (${fstype:-vfat}) is in ${mountpoint}"
+        rebind_mounts
+    elif [ -n "${released}" ] && mount "${device}" "${mountpoint}"; then
+        # the mounts that were let go must not be lost: the boot files are there
+        log "cannot mount ${device} for the user: it is in ${mountpoint} as it was"
+        rebind_mounts
     else
         log "cannot mount ${device}: ${mountpoint} stays in the root filesystem"
     fi
 else
     log "no FAT32 or exFAT partition: ${mountpoint} stays in the root filesystem"
 fi
-make_folders
+# a card the user cannot write to is not worth failing the unit for: it says so
+make_folders || log "cannot create the folders in ${mountpoint}: is it the user's? (findmnt ${mountpoint})"

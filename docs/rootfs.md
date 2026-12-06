@@ -192,9 +192,10 @@ The root filesystem is mounted by label, not by partition number.
 When a user is created and the variant sets `NXD_AUTOLOGIN_SESSION`, the user
 hook writes `/etc/lightdm/lightdm.conf.d/50-nxd-autologin.conf`: lightdm logs
 that user straight into the session. `xfce` starts the XFCE session
-(`xfce4-session`), `retrobox` the console's session, `nxd-retrobox` (from the
-package of the same name). The hook warns when the
-session file is missing from `/usr/share/xsessions`.
+(`xfce4-session`). `retrobox` sets it empty: the console starts at
+retrobox-greeter (LightDM's greeter, no password), the same screen as its
+lock screen, and the session is the one of `/etc/retrobox/greeter.ini`. The
+hook warns when the session file is missing from `/usr/share/xsessions`.
 
 The first user is also put in `adm` and `systemd-journal`, to read the logs
 without sudo.

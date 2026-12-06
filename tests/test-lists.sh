@@ -58,7 +58,7 @@ check "xfce has the pinned Xorg" has_line "${XFCE}" "xserver-xorg-core"
 check "retrobox has openbox" has_line "${RETROBOX}" "openbox"
 check "retrobox has lightdm" has_line "${RETROBOX}" "lightdm"
 check_not "retrobox has no XFCE" has_line "${RETROBOX}" "xfce4-session"
-check "retrobox logs into retrobox-system-settings' Openbox session" test "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)" = "retrobox-openbox"
+check "retrobox starts at the greeter, without autologin" test -z "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)"
 RPKG="${NXD_ROOT}/packages/nxd-retrobox"
 RLIST="${RPKG}/root/usr/share/nxd/releases.d/retrobox.list"
 check "that session comes from retrobox-system-settings' releases" \

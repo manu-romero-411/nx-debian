@@ -176,6 +176,8 @@ check "quitting Retrobox powers off" grep -qx 'labwc_on_quit = poweroff' "${RMPK
 check "retrobox-greeter is LightDM's greeter" grep -qx 'greeter-session=retrobox-greeter' "${RMPKG}/root/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf"
 check "the greeter has its PAM service" grep -qx 'pam-service=retrobox-greeter' "${RMPKG}/root/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf"
 check "the greeter's X server draws on tegra-drm" grep -q 'Option "kmsdev" "/dev/dri/by-path/platform-50000000.host1x-card"' "${RMPKG}/root/etc/X11/xorg.conf.d/20-nxd-greeter.conf"
+check "PipeWire's quantum is 1024" grep -Eq '^ +default.clock.min-quantum += 1024$' "${RMPKG}/root/etc/pipewire/pipewire.conf.d/50-nxd-quantum.conf"
+check "PipeWire gets realtime priority" has_line "${RBML}" rtkit
 check "the greeter logs into labwc" grep -q 'session      = retrobox-labwc' "${RMPKG}/DEBIAN/postinst"
 RMHOOK="${NXD_ROOT}/config/hooks/retrobox-mainline/10-retrobox-labwc.sh"
 check "the session is set up once the user exists" grep -q 'dpkg-reconfigure retrobox-session-labwc' "${RMHOOK}"

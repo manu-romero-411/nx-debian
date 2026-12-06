@@ -103,8 +103,8 @@ fake_console "${ROOT}" "nintendo,hoag" "${LITE_CPU}" "${LITE_GPU}" "${LITE_EMC}"
 check "the Lite is told apart" grep -qx 'model: hoag' <(perf info)
 check "info lists the GPU steps" grep -q '^gpu: 76.8 .* 1267.2$' <(perf info)
 check "the Lite defaults to stock" grep -qx 'stock' <(perf get)
-check "stock is 1581 / 768 / 1600" \
-    grep -q '^\* stock  *cpu   1581  gpu    768  emc   1600 ' <(perf list)
+check "stock is 1581 / 768 / 2133" \
+    grep -q '^\* stock  *cpu   1581  gpu    768  emc   2133 ' <(perf list)
 check "gobrrr is 1785 / 921.6 / 2133" \
     grep -q '^  gobrrr  *cpu   1785  gpu  921.6  emc   2133 ' <(perf list)
 check "list --json is JSON" python3 -c 'import json, sys; json.load(sys.stdin)' < <(perf list --json)
@@ -117,7 +117,7 @@ check "without the daemon, set applies the CPU cap" test "$(cpu_max)" = 2091000
 check "without the daemon, set applies the GPU cap" test "$(gpu_max)" = 1267200000
 perf set docked 2> /dev/null
 check "a lower profile lowers the GPU" test "$(gpu_max)" = 768000000
-check "the memory cap follows" test "$(emc_max)" = 1600000000
+check "the memory stays at the top" test "$(emc_max)" = 2133000000
 
 # The interconnect requests hold the memory at 2133: the kernel refuses a
 # lower maximum (ERANGE), and the cap is held at the lowest step it takes.

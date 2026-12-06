@@ -85,6 +85,10 @@ What differs from the L4T Retrobox image:
 - `/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf`, and
   `session = retrobox-labwc` in `/etc/retrobox/greeter.ini` (its postinst, at
   the first install);
+- `/etc/pipewire/pipewire.conf.d/50-nxd-quantum.conf`: a quantum of 1024
+  samples. The Tegra sound card misses about half of the cycles of the
+  default 256 (thousands of xruns in `pw-top`) and the games crackle;
+  `rtkit` is installed too, so PipeWire gets realtime priority;
 - the release list of the console, `retrobox-update`'s
   `/etc/retrobox/releases.d/retrobox.list`: `nxd-retrobox`'s names Openbox's
   session, so it is diverted (`dpkg-divert`) for one that names labwc's and
@@ -268,13 +272,19 @@ profile.
 
 | Profile | CPU | GPU | Memory | |
 | :--- | ---: | ---: | ---: | :--- |
-| `powersave` | 1020 | 307.2 | 1331.2 | light use, under 10% battery |
-| `handheld` | 1020 | 384 | 1600 | Horizon handheld |
-| `docked` | 1020 | 768 | 1600 | Horizon docked |
-| `stock` | 1581 | 768 | 1600 | NVIDIA's clocks, no overclock: the default |
+| `powersave` | 1020 | 307.2 | 2133 | light use, under 10% battery |
+| `handheld` | 1020 | 384 | 2133 | Horizon handheld |
+| `docked` | 1020 | 768 | 2133 | Horizon docked |
+| `stock` | 1581 | 768 | 2133 | NVIDIA's clocks, no overclock: the default |
 | `gobrrr` | 1785 | 921.6 | 2133 | overclocked |
 | `performance` | 1963.5 | 998.4 | 2133 | the top of stock silicon |
 | `max` | 2091 | 1267.2 | 2133 | `performance` on battery |
+
+The memory column is the top of every console on purpose: the EMC is scaled
+by bandwidth requests (ACTMON, display, GPU), and the kernel refuses each
+request over the cap (`Failed to set bandwidth: -34`), so a cap under the top
+leaves the memory at 204 MHz whatever the load (N64 and PSP emulation crawl,
+Mega Drive stutters). Idle, the memory is slow anyway.
 
 Clocks in MHz; a value the console does not have becomes the step below it
 (a 2017 Switch, Erista, stops at its CPU bin, 998.4 MHz on the GPU and 1600

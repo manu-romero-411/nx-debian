@@ -85,6 +85,12 @@ What differs from the L4T Retrobox image:
 - `/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf`, and
   `session = retrobox-labwc` in `/etc/retrobox/greeter.ini` (its postinst, at
   the first install);
+- `/etc/systemd/user/{pipewire,pipewire-pulse,wireplumber,filter-chain}.*.d/nxd-no-greeter.conf`:
+  no audio server in the greeter's session (`ConditionUser=!lightdm`). The
+  greeter's PipeWire held the sound card for the few seconds it takes
+  LightDM's user manager to stop after the unlock; the session's wake-up of
+  its outputs lost that race, and the console stayed silent until WirePlumber
+  was restarted. The greeter plays no sounds of its own yet;
 - `/etc/pipewire/pipewire.conf.d/50-nxd-quantum.conf`: a quantum of 1024
   samples. The Tegra sound card misses about half of the cycles of the
   default 256 (thousands of xruns in `pw-top`) and the games crackle;

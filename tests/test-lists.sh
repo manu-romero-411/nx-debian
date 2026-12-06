@@ -58,7 +58,7 @@ check "xfce has the pinned Xorg" has_line "${XFCE}" "xserver-xorg-core"
 check "retrobox has openbox" has_line "${RETROBOX}" "openbox"
 check "retrobox has lightdm" has_line "${RETROBOX}" "lightdm"
 check_not "retrobox has no XFCE" has_line "${RETROBOX}" "xfce4-session"
-check "retrobox logs into retrobox-system-settings' Openbox session" test "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)" = "retrobox-openbox"
+check "retrobox starts at the greeter, without autologin" test -z "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)"
 RPKG="${NXD_ROOT}/packages/nxd-retrobox"
 RLIST="${RPKG}/root/usr/share/nxd/releases.d/retrobox.list"
 check "that session comes from retrobox-system-settings' releases" \
@@ -154,7 +154,7 @@ for pkg in pulseaudio pulseaudio-module-bluetooth greetd switch-bsp; do
     check_not "retrobox-mainline has no ${pkg}" has_line "${RBML}" "${pkg}"
 done
 check "the dropped packages stay in the other variants" has_line "${RETROBOX}" pulseaudio
-check "retrobox-mainline logs into the labwc session" test "$(variant_setting retrobox-mainline NXD_AUTOLOGIN_SESSION)" = retrobox-labwc
+check "retrobox-mainline starts at the greeter, without autologin" test -z "$(variant_setting retrobox-mainline NXD_AUTOLOGIN_SESSION)"
 check "retrobox-mainline boots from the mainline files" test "$(variant_setting retrobox-mainline NXD_BOOT_NAME)" = debian-mainline
 check "retrobox-mainline needs the kernel and Mesa debs" test "$(variant_setting retrobox-mainline NXD_REQUIRED_DEBS)" = "linux-image-* nxd-mesa"
 check "retrobox-mainline installs its own release list" test "$(variant_setting retrobox-mainline NXD_RELEASE_LIST)" = retrobox-mainline

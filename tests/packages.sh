@@ -701,6 +701,25 @@ check "headphones in the jack (0xbf 0x0100): Jack-state HP, on the card that has
     test "$(jack_set 0100)" = "1|name=x Jack-state|HP"
 check "nothing in the jack (0xbf 0x0190): Jack-state None" test "$(jack_set 0190)" = "1|name=x Jack-state|None"
 check "an unreadable register sets nothing" test "$(jack_set '????')" = none
+# while it runs: a change in the jack is told once it reads the same twice,
+# even when the dump grows lines before the register (the line is found again)
+registers="${tmp}/jack/regmap/0-001c/registers"
+printf '0be: 0000\n0bf: 0190\n0c0: 0000\n' > "${registers}"
+rm -f "${tmp}/jack/set"
+JACKDIR="${tmp}/jack" PATH="${tmp}/jack/bin:${PATH}" NXD_JACK_DEBUGFS="${tmp}/jack/regmap" \
+    NXD_JACK_ASOUND="${tmp}/jack/asound" NXD_JACK_INTERVAL=0.05 "${JACK}" 2> /dev/null &
+jack_pid=$!
+sleep 1
+check "running: nothing in the jack at the start" test "$(cat "${tmp}/jack/set" 2> /dev/null)" = "1|name=x Jack-state|None"
+printf '0be: 0000\n0bf: 0100\n0c0: 0000\n' > "${registers}"
+sleep 1
+check "...headphones plugged in are told" test "$(cat "${tmp}/jack/set" 2> /dev/null)" = "1|name=x Jack-state|HP"
+printf '0bd: 0000\n0be: 0000\n0bf: 0190\n0c0: 0000\n' > "${registers}"
+sleep 1
+check "...and taken out, with the register moved in the dump" \
+    test "$(cat "${tmp}/jack/set" 2> /dev/null)" = "1|name=x Jack-state|None"
+kill "${jack_pid}" 2> /dev/null || true
+wait "${jack_pid}" 2> /dev/null || true
 rm -f "${tmp}/jack/regmap/0-001c/name"
 check "no rt5640 codec: nothing, and no failure" test "$(jack_set 0100)" = none
 check "the jack runs at boot" grep -qx 'WantedBy=multi-user.target' "${CPKG}/root/usr/lib/systemd/system/nxd-jack.service"

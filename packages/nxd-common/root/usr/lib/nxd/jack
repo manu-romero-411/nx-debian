@@ -1,118 +1,204 @@
-#!/usr/bin/env bash
-# jack: tells the Switch's sound card whether headphones are plugged into the
-# jack.
-#
-#   jack [--once]
-#
-# The rt5640 codec detects the jack only at boot ("Headset plugged-in" in the
-# kernel log): after that its interrupt (GPIO 220) never fires again, so the
-# card's "Headphone Jack" stays as it was found at boot, PulseAudio never sees
-# the headphones come or go, and nxd-headphones never switches the profile.
-# The codec's own status still follows the jack: bit 4 (0x10) of its register
-# 0xbf (RT5640_INT_IRQ_ST, the bit mainline's rt5640 driver reads for its
-# jack) is 1 while nothing is plugged in (0x0190 without headphones, 0x0100
-# with them, on a Switch Lite).
-#
-# This reads that register through the codec's regmap in debugfs every
-# NXD_JACK_INTERVAL seconds (0.5) and, when it reads the same twice in a row
-# and differs from what was set last, sets the machine driver's
-# "x Jack-state" control to HP or None. That control drives the card's
-# "Headphone Jack", which is what PulseAudio watches.
-#
-# Run by nxd-jack.service, as root (debugfs). --once reads the register once
-# and sets the control (for the tests). NXD_JACK_DEBUGFS
-# (/sys/kernel/debug/regmap) and NXD_JACK_ASOUND (/proc/asound) are for the
-# tests too.
-set -uo pipefail
+#!/usr/bin/python3
+"""jack: tells the Switch's sound card whether headphones are plugged into the jack.
 
-DEBUGFS="${NXD_JACK_DEBUGFS:-/sys/kernel/debug/regmap}"
-ASOUND="${NXD_JACK_ASOUND:-/proc/asound}"
-INTERVAL="${NXD_JACK_INTERVAL:-0.5}"
-CONTROL="x Jack-state"
+    jack [--once]
 
-log() { printf 'nxd-jack: %s\n' "$*" >&2; }
+The rt5640 codec detects the jack only at boot ("Headset plugged-in" in the
+kernel log): after that its interrupt (GPIO 220) never fires again, so the
+card's "Headphone Jack" stays as it was found at boot, PulseAudio never sees
+the headphones come or go, and nxd-headphones never switches the profile.
+The codec's own status still follows the jack: bit 4 (0x10) of its register
+0xbf (RT5640_INT_IRQ_ST, the bit mainline's rt5640 driver reads for its
+jack) is 1 while nothing is plugged in (0x0190 without headphones, 0x0100
+with them, on a Switch Lite).
 
-# The codec's register dump: the regmap in debugfs whose name is rt5640.
-REGISTERS=""
-find_codec() {
-    local dir
-    for dir in "${DEBUGFS}"/*; do
-        [[ -r "${dir}/name" && -r "${dir}/registers" ]] || continue
-        if [[ "$(cat "${dir}/name" 2> /dev/null)" == rt5640 ]]; then
-            REGISTERS="${dir}/registers"
-            return 0
-        fi
-    done
-    return 1
-}
+This reads that register through the codec's regmap in debugfs every
+NXD_JACK_INTERVAL seconds (0.2) and, when it reads the same twice in a row
+and differs from what was set last, sets the machine driver's "x Jack-state"
+control to HP or None. That control drives the card's "Headphone Jack",
+which is what PulseAudio watches.
 
-# The card with the "x Jack-state" control (the machine driver's).
-CARD=""
-find_card() {
-    local dir index
-    for dir in "${ASOUND}"/card[0-9]*; do
-        [[ -d "${dir}" ]] || continue
-        index="${dir##*card}"
-        if amixer -q -c "${index}" cget name="${CONTROL}" > /dev/null 2>&1; then
-            CARD="${index}"
-            return 0
-        fi
-    done
-    return 1
-}
+Reading the whole regmap file every time costs one bus access for each of
+the codec's registers, and a process for each reading. The lines of that file
+all have the same width, so the register's line is found once (in the whole
+file) and from then on only that line is read, at its offset. When what comes
+back is not that line any more (the codec's registers changed, the codec was
+loaded again), it is looked for again.
 
-# read_jack: "HP" with headphones in the jack, "None" without, nothing when
-# the register cannot be read (the codec suspended, a resume under way).
-read_jack() {
-    local value
-    value="$(awk '$1 == "0bf:" { print $2; exit }' "${REGISTERS}" 2> /dev/null)"
-    [[ "${value}" =~ ^[0-9a-fA-F]+$ ]] || return 1
-    if (( (16#${value}) & 0x10 )); then
-        echo None
-    else
-        echo HP
-    fi
-}
+Run by nxd-jack.service, as root (debugfs). --once reads the register once
+and sets the control (for the tests). NXD_JACK_DEBUGFS
+(/sys/kernel/debug/regmap) and NXD_JACK_ASOUND (/proc/asound) are for the
+tests too.
+"""
+# pylint: disable=invalid-name  # an installed command, named like one
 
-set_jack() {
-    if amixer -q -c "${CARD}" cset name="${CONTROL}" "$1" > /dev/null 2>&1; then
-        log "headphones: $([[ "$1" == HP ]] && echo plugged in || echo taken out)"
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+DEBUGFS = Path(os.environ.get("NXD_JACK_DEBUGFS", "/sys/kernel/debug/regmap"))
+ASOUND = Path(os.environ.get("NXD_JACK_ASOUND", "/proc/asound"))
+INTERVAL = float(os.environ.get("NXD_JACK_INTERVAL", "0.2"))
+CONTROL = "x Jack-state"
+CODEC = "rt5640"
+# the line of the register in the regmap's dump, "0bf: 0190"
+REGISTER = b"0bf:"
+LINE = re.compile(rb"^0bf: ([0-9a-fA-F]+)\n$")
+# bit 4 of the register: 1 while nothing is plugged in
+NOTHING_PLUGGED = 0x10
+# how long the codec and the card are waited for, in seconds
+WAIT = 30
+
+
+def log(message: str) -> None:
+    """Says MESSAGE in the journal."""
+    print(f"nxd-jack: {message}", file=sys.stderr, flush=True)
+
+
+def find_codec() -> Path | None:
+    """The register dump of the regmap in debugfs whose name is rt5640."""
+    try:
+        directories = sorted(DEBUGFS.iterdir())
+    except OSError:
+        return None
+    for directory in directories:
+        try:
+            if (directory / "name").read_text().strip() == CODEC:
+                registers = directory / "registers"
+                if registers.is_file():
+                    return registers
+        except OSError:
+            continue
+    return None
+
+
+def amixer(card: str, *arguments: str) -> bool:
+    """Runs amixer on CARD; whether it worked."""
+    result = subprocess.run(["amixer", "-q", "-c", card, *arguments],
+                            check=False, capture_output=True)
+    return result.returncode == 0
+
+
+def find_card() -> str | None:
+    """The card with the "x Jack-state" control (the machine driver's)."""
+    try:
+        directories = sorted(ASOUND.glob("card[0-9]*"))
+    except OSError:
+        return None
+    for directory in directories:
+        index = directory.name[len("card"):]
+        if directory.is_dir() and amixer(index, "cget", f"name={CONTROL}"):
+            return index
+    return None
+
+
+class Register:  # pylint: disable=too-few-public-methods  # one reading, one method
+    """The codec's register 0xbf, read at the offset of its line."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.offset: int | None = None
+        self.width = 0
+
+    def _locate(self) -> bool:
+        """Finds the line in the whole file; whether it is there."""
+        try:
+            data = self.path.read_bytes()
+        except OSError:
+            return False
+        start = 0
+        while start < len(data):
+            end = data.find(b"\n", start) + 1 or len(data)
+            if data.startswith(REGISTER, start):
+                self.offset, self.width = start, end - start
+                return True
+            start = end
+        return False
+
+    def _line(self) -> bytes | None:
+        """The register's line, from its offset; nothing if it is not there."""
+        if self.offset is None:
+            return None
+        try:
+            descriptor = os.open(self.path, os.O_RDONLY)
+        except OSError:
+            return None
+        try:
+            return os.pread(descriptor, self.width, self.offset)
+        except OSError:
+            return None
+        finally:
+            os.close(descriptor)
+
+    def state(self) -> str | None:
+        """HP with headphones in the jack, None without; nothing when the
+        register cannot be read (the codec suspended, a resume under way)."""
+        line = self._line()
+        if line is None or not line.startswith(REGISTER):
+            # not where it was: look for it again, once
+            if not self._locate():
+                self.offset = None
+                return None
+            line = self._line()
+        match = LINE.match(line or b"")
+        if match is None:
+            return None
+        value = int(match.group(1), 16)
+        return "None" if value & NOTHING_PLUGGED else "HP"
+
+
+def set_jack(card: str, state: str) -> bool:
+    """Sets the machine driver's jack control to STATE; whether it worked."""
+    if amixer(card, "cset", f"name={CONTROL}", state):
+        log(f"headphones: {'plugged in' if state == 'HP' else 'taken out'}")
+        return True
+    log(f"cannot set {CONTROL} to {state} on card {card}")
+    return False
+
+
+def wait_for_hardware(once: bool) -> tuple[Path, str] | None:
+    """The codec's registers and the card, waited for unless ONCE: they may
+    come up after this starts, but not forever (another machine, a kernel
+    without the codec)."""
+    for _ in range(WAIT):
+        registers = find_codec()
+        card = find_card() if registers else None
+        if registers and card:
+            return registers, card
+        if once:
+            break
+        time.sleep(1)
+    return None
+
+
+def main(argv: list[str]) -> int:
+    """Tells the card about the jack, once or for as long as it runs."""
+    once = argv[1:2] == ["--once"]
+    found = wait_for_hardware(once)
+    if found is None:
+        log(f'no {CODEC} codec in {DEBUGFS} or no card with "{CONTROL}": '
+            "nothing to do")
         return 0
-    fi
-    log "cannot set ${CONTROL} to $1 on card ${CARD}"
-    return 1
-}
+    register, card = Register(found[0]), found[1]
 
-# The codec and the card may come up after this starts: wait for them, but
-# not forever (another machine, a kernel without the codec).
-found=""
-for _ in $(seq 1 30); do
-    if find_codec && find_card; then
-        found=1
-        break
-    fi
-    [[ "${1:-}" == --once ]] && break
-    sleep 1
-done
-if [[ -z "${found}" ]]; then
-    log "no rt5640 codec in ${DEBUGFS} or no card with \"${CONTROL}\": nothing to do"
-    exit 0
-fi
+    if once:
+        state = register.state()
+        return 0 if state is None or set_jack(card, state) else 1
 
-if [[ "${1:-}" == --once ]]; then
-    state="$(read_jack)" || exit 0
-    set_jack "${state}"
-    exit $?
-fi
+    last = previous = None
+    while True:
+        state = register.state()
+        # the same twice in a row: a stable reading, not a plug half way in
+        if state and state == previous and state != last and set_jack(card, state):
+            last = state
+        previous = state
+        time.sleep(INTERVAL)
 
-last=""
-previous=""
-while :; do
-    state="$(read_jack)" || state=""
-    # the same twice in a row: a stable reading, not a plug half way in
-    if [[ -n "${state}" && "${state}" == "${previous}" && "${state}" != "${last}" ]]; then
-        set_jack "${state}" && last="${state}"
-    fi
-    previous="${state}"
-    sleep "${INTERVAL}"
-done
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -16,13 +16,11 @@
 # headphones are plugged in or taken out. Each output keeps its own volume
 # (they are different sinks to PulseAudio).
 #
-# Anti-flicker: the driver reports the jack unstably, and the unit restarts
-# every few seconds, so every decision is checked against a state file in
-# tmpfs (${XDG_RUNTIME_DIR:-/tmp}/nxd-headphones.state): an unseen jack change
-# is confirmed stable first, two profile changes are never closer than
-# NXD_HEADPHONES_COOLDOWN seconds apart, and a switch that would come too
-# early is deferred: it is applied at the next card event or, when none comes,
-# once the cooldown is over.
+# The jack is already debounced by nxd-jack (it sets the card's jack only after
+# two equal readings), so a change is acted on at once. A state file in tmpfs
+# (${XDG_RUNTIME_DIR:-/tmp}/nxd-headphones.state) keeps the jack seen last, so
+# that a restart of the unit (PulseAudio coming back) does not put the sound
+# on the jack's profile again over one chosen by hand.
 #
 # The card only learns of the jack through nxd-jack.service: the codec's own
 # detection stops after boot.
@@ -36,11 +34,8 @@ set -uo pipefail
 
 log() { printf 'nxd-headphones: %s\n' "$*" >&2; }
 
-# State: jack ("0"/"1"), seconds when the last profile was changed, and a
-# pending jack to switch to, deferred by the cooldown ("" when there is none).
+# State: the jack ("0"/"1") seen when the profile was last looked at.
 STATE="${NXD_HEADPHONES_STATE:-${XDG_RUNTIME_DIR:-/tmp}/nxd-headphones.state}"
-COOLDOWN="${NXD_HEADPHONES_COOLDOWN:-5}"
-DEBOUNCE="${NXD_HEADPHONES_DEBOUNCE:-0.75}"
 
 # What read_card finds in `pactl list cards`, for the card with a headphones
 # port: its name, its active profile, whether the headphones are plugged in,
@@ -105,28 +100,17 @@ swapped() {
 }
 
 STATE_JACK=""
-STATE_AT="0"
-STATE_PENDING=""
 
 read_state() {
-    STATE_JACK="" STATE_AT="0" STATE_PENDING=""
+    STATE_JACK=""
     [[ -f "${STATE}" ]] || return 0
-    local line n=1
-    while IFS= read -r line || [[ -n "${line}" ]]; do
-        case "${n}" in
-            1) STATE_JACK="${line}" ;;
-            2) STATE_AT="${line}" ;;
-            3) STATE_PENDING="${line}" ;;
-        esac
-        n=$((n + 1))
-    done < "${STATE}"
-    [[ -z "${STATE_JACK}" ]] && STATE_AT="0" && STATE_PENDING=""
+    IFS= read -r STATE_JACK < "${STATE}" || true
 }
 
 write_state() {
     local tmp
     tmp="$(mktemp "${STATE}.XXXXXX" 2> /dev/null)" || return 0
-    printf '%s\n%s\n%s\n' "${1}" "${2}" "${3}" > "${tmp}" || { rm -f "${tmp}"; return 0; }
+    printf '%s\n' "${1}" > "${tmp}" || { rm -f "${tmp}"; return 0; }
     chmod 644 "${tmp}" 2> /dev/null || true
     mv -f "${tmp}" "${STATE}" 2> /dev/null || rm -f "${tmp}"
 }
@@ -138,48 +122,22 @@ apply() {
     [[ "${ACTIVE}" == *"("*")" ]] || return 0
 
     read_state
-
-    # Nothing changed and nothing deferred: no work at all.
-    if [[ -n "${STATE_JACK}" && "${PLUGGED}" == "${STATE_JACK}" && -z "${STATE_PENDING}" ]]; then
-        return 0
-    fi
-
-    # The jack changed (or this is the first run): the port flaps in this
-    # driver, so it must read stable over DEBOUNCE seconds before anything
-    # is decided.
-    if [[ -z "${STATE_JACK}" || "${PLUGGED}" != "${STATE_JACK}" ]]; then
-        sleep "${DEBOUNCE}"
-        read_card || return 0
-        [[ "${ACTIVE}" == *"("*")" ]] || return 0
-        # Back to the old state: a flicker, not a change.
-        [[ -n "${STATE_JACK}" && "${PLUGGED}" == "${STATE_JACK}" ]] && return 0
-    fi
-
-    local now
-    now="$(date +%s)"
-
-    # Cooldown: at most one profile change per COOLDOWN seconds. A switch
-    # that would come too early is deferred to the next event instead of
-    # flapping the profile.
-    if [[ $(( now - STATE_AT )) -lt ${COOLDOWN} ]]; then
-        write_state "${PLUGGED}" "${STATE_AT}" "${PLUGGED}"
-        return 0
-    fi
+    # nothing changed since the last look: leave the profile alone
+    [[ -n "${STATE_JACK}" && "${PLUGGED}" == "${STATE_JACK}" ]] && return 0
 
     if [[ "${PLUGGED}" -eq 1 ]]; then
-        [[ "$(devices "${ACTIVE}")" != *Headphones* ]] || { write_state "${PLUGGED}" "${STATE_AT}" ""; return 0; }
-        target="$(swapped Speaker Headphones)" || { write_state "${PLUGGED}" "${STATE_AT}" ""; return 0; }
+        [[ "$(devices "${ACTIVE}")" != *Headphones* ]] || { write_state "${PLUGGED}"; return 0; }
+        target="$(swapped Speaker Headphones)" || { write_state "${PLUGGED}"; return 0; }
     else
-        [[ "$(devices "${ACTIVE}")" == *Headphones* ]] || { write_state "${PLUGGED}" "${STATE_AT}" ""; return 0; }
-        target="$(swapped Headphones Speaker)" || { write_state "${PLUGGED}" "${STATE_AT}" ""; return 0; }
+        [[ "$(devices "${ACTIVE}")" == *Headphones* ]] || { write_state "${PLUGGED}"; return 0; }
+        target="$(swapped Headphones Speaker)" || { write_state "${PLUGGED}"; return 0; }
     fi
 
     log "${CARD}: ${ACTIVE} -> ${target}"
     if pactl set-card-profile "${CARD}" "${target}"; then
-        write_state "${PLUGGED}" "${now}" ""
+        write_state "${PLUGGED}"
     else
         log "cannot set the profile ${target}"
-        write_state "${PLUGGED}" "${STATE_AT}" ""
     fi
 }
 
@@ -199,20 +157,6 @@ apply
 # ignored cheaply by the same filter, so a busy session costs one line read
 # and nothing else. When PulseAudio goes, pactl ends and so does this (the
 # unit starts it again).
-# A deferred switch must not wait for an event that may never come: while one
-# is pending, the read gives up after the cooldown and applies it.
-LC_ALL=C pactl subscribe 2> /dev/null | while :; do
-    read_state
-    if [[ -n "${STATE_PENDING}" ]]; then
-        IFS= read -r -t "${COOLDOWN}" event
-    else
-        IFS= read -r event
-    fi
-    status=$?
-    if (( status > 128 )); then
-        apply
-        continue
-    fi
-    (( status == 0 )) || break
+LC_ALL=C pactl subscribe 2> /dev/null | while IFS= read -r event; do
     [[ "${event}" == *" on card "* ]] && apply
 done

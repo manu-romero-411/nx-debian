@@ -629,7 +629,7 @@ jack() {
     echo "$2" > "${tmp}/hp/jack"
     rm -f "${tmp}/hp/set" "${tmp}/hp/state"
     HPDIR="${tmp}/hp" PATH="${tmp}/hp/bin:${PATH}" \
-        NXD_HEADPHONES_STATE="${tmp}/hp/state" NXD_HEADPHONES_DEBOUNCE=0 NXD_HEADPHONES_COOLDOWN=5 \
+        NXD_HEADPHONES_STATE="${tmp}/hp/state" \
         "${HPS}" --once 2> /dev/null
     cat "${tmp}/hp/set" 2> /dev/null || echo none
 }
@@ -645,45 +645,27 @@ check "nothing when the profile is the right one already" test "$(jack "HiFi (Du
 check "...nor when the card is off" test "$(jack off available)" = none
 check "run for each user" test -L "${CPKG}/root/usr/lib/systemd/user/default.target.wants/nxd-headphones.service"
 check "...again whenever PulseAudio comes back" grep -qx 'Restart=always' "${CPKG}/root/usr/lib/systemd/user/nxd-headphones.service"
-# the anti-flicker state: a state file in tmpfs (never the SD card) remembers
-# the jack so a restart of the unit does not flip the profile again, and two
-# switches are never closer than the cooldown
+# the state file in tmpfs (never the SD card) remembers the jack, so a restart
+# of the unit does not switch the profile again over one chosen by hand
 echo "HiFi (DummyMic, Speaker)" > "${tmp}/hp/active"
 echo "available" > "${tmp}/hp/jack"
 rm -f "${tmp}/hp/set" "${tmp}/hp/state"
 HPDIR="${tmp}/hp" PATH="${tmp}/hp/bin:${PATH}" \
-    NXD_HEADPHONES_STATE="${tmp}/hp/state" NXD_HEADPHONES_DEBOUNCE=0 NXD_HEADPHONES_COOLDOWN=30 \
-    "${HPS}" --once 2> /dev/null
+    NXD_HEADPHONES_STATE="${tmp}/hp/state" "${HPS}" --once 2> /dev/null
 check "at start it switches the profile" \
     test "$(cat "${tmp}/hp/set" 2> /dev/null)" = "alsa_card.platform-sound|HiFi (DummyMic, Headphones)"
 rm -f "${tmp}/hp/set"
+echo "HiFi (DummyMic, Speaker)" > "${tmp}/hp/active"
 HPDIR="${tmp}/hp" PATH="${tmp}/hp/bin:${PATH}" \
-    NXD_HEADPHONES_STATE="${tmp}/hp/state" NXD_HEADPHONES_DEBOUNCE=0 NXD_HEADPHONES_COOLDOWN=30 \
-    "${HPS}" --once 2> /dev/null
-check "a restart of the unit does not switch again" test -z "$(cat "${tmp}/hp/set" 2> /dev/null)"
+    NXD_HEADPHONES_STATE="${tmp}/hp/state" "${HPS}" --once 2> /dev/null
+check "a restart of the unit does not switch again (a profile chosen by hand stays)" \
+    test -z "$(cat "${tmp}/hp/set" 2> /dev/null)"
 echo "not available" > "${tmp}/hp/jack"
 echo "HiFi (DummyMic, Headphones)" > "${tmp}/hp/active"
-rm -f "${tmp}/hp/set"
 HPDIR="${tmp}/hp" PATH="${tmp}/hp/bin:${PATH}" \
-    NXD_HEADPHONES_STATE="${tmp}/hp/state" NXD_HEADPHONES_DEBOUNCE=0 NXD_HEADPHONES_COOLDOWN=30 \
-    "${HPS}" --once 2> /dev/null
-check "a switch within the cooldown window is deferred" test -z "$(cat "${tmp}/hp/set" 2> /dev/null)"
-HPDIR="${tmp}/hp" PATH="${tmp}/hp/bin:${PATH}" \
-    NXD_HEADPHONES_STATE="${tmp}/hp/state" NXD_HEADPHONES_DEBOUNCE=0 NXD_HEADPHONES_COOLDOWN=0 \
-    "${HPS}" --once 2> /dev/null
-check "...and is applied once the cooldown is elapsed" \
+    NXD_HEADPHONES_STATE="${tmp}/hp/state" "${HPS}" --once 2> /dev/null
+check "...but a plug or unplug does, at once" \
     test "$(cat "${tmp}/hp/set" 2> /dev/null)" = "alsa_card.platform-sound|HiFi (DummyMic, Speaker)"
-rm -f "${tmp}/hp/set"
-# a deferred switch with no card event after it: it used to wait for one that
-# never came (the headphones plugged in, the sound still on the speaker)
-echo "available" > "${tmp}/hp/jack"
-echo "HiFi (DummyMic, Speaker)" > "${tmp}/hp/active"
-printf '1\n%s\n1\n' "$(date +%s)" > "${tmp}/hp/state"
-HPDIR="${tmp}/hp" PATH="${tmp}/hp/bin:${PATH}" \
-    NXD_HEADPHONES_STATE="${tmp}/hp/state" NXD_HEADPHONES_DEBOUNCE=0 NXD_HEADPHONES_COOLDOWN=1 \
-    timeout 10 "${HPS}" 2> /dev/null
-check "a deferred switch is applied after the cooldown even with no event" \
-    test "$(cat "${tmp}/hp/set" 2> /dev/null)" = "alsa_card.platform-sound|HiFi (DummyMic, Headphones)"
 rm -f "${tmp}/hp/set" "${tmp}/hp/state"
 # shellcheck disable=SC2016 # expanded by that bash
 check "nxd-common needs pactl and amixer" bash -c 'grep -qw pulseaudio-utils <<< "$1" && grep -qw alsa-utils <<< "$1"' _ "$(dpkg-deb -f "${COMMON}" Depends)"

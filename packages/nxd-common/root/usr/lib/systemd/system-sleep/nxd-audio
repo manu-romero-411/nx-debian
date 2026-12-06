@@ -88,6 +88,8 @@ for dir in "${runtime}"/*; do
             continue
         fi
     fi
-    runuser -u "${user}" -- env XDG_RUNTIME_DIR="${dir}" sh -c "${USER_SCRIPT}" _ "$1" "${tries}" "${delay}" || true
+    # A sound server that does not answer (hung) must not hold the suspend:
+    # three seconds at most.
+    timeout 3 runuser -u "${user}" -- env XDG_RUNTIME_DIR="${dir}" sh -c "${USER_SCRIPT}" _ "$1" "${tries}" "${delay}" || true
 done
 exit 0

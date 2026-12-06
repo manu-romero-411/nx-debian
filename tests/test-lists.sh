@@ -177,6 +177,7 @@ check "retrobox-greeter is LightDM's greeter" grep -qx 'greeter-session=retrobox
 check "the greeter has its PAM service" grep -qx 'pam-service=retrobox-greeter' "${RMPKG}/root/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf"
 check "the greeter's X server draws on tegra-drm" grep -q 'Option "kmsdev" "/dev/dri/by-path/platform-50000000.host1x-card"' "${RMPKG}/root/etc/X11/xorg.conf.d/20-nxd-greeter.conf"
 check "suspend does not freeze user.slice before the hooks" grep -qx 'Environment=SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=false' "${NXD_ROOT}/packages/nxd-common/root/etc/systemd/system/systemd-suspend.service.d/nxd-nofreeze.conf"
+check "labwc repaints the whole output (Retrobox)" grep -qx 'WLR_SCENE_DEBUG_DAMAGE=rerender' "${RMPKG}/root/etc/retrobox/labwc/environment"
 for unit in pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket wireplumber.service filter-chain.service; do
     check "the greeter's user gets no ${unit}" grep -qx 'ConditionUser=!lightdm' "${RMPKG}/root/etc/systemd/user/${unit}.d/nxd-no-greeter.conf"
 done

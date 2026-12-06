@@ -1,0 +1,15 @@
+Package: nxd-retrobox-mainline
+Version: @VERSION@
+Architecture: all
+Maintainer: Manuel Jesús Romero Mateos <manu4.2012@gmail.com>
+Section: games
+Priority: optional
+Depends: nxd-common (= @VERSION@), nxd-retrobox (= @VERSION@), retrobox-session-labwc, retrobox-greeter, lightdm, xserver-xorg-core, wlr-randr
+Homepage: https://github.com/manu-romero-411/nx-debian
+Description: Debian on the Nintendo Switch: the Retrobox console on mainline
+ The system files of the nx-debian retrobox-mainline image (the Linux-NX
+ kernel and Mesa's nouveau and NVK): Retrobox in labwc
+ (retrobox-session-labwc) started by LightDM, with retrobox-greeter as its
+ greeter and lock screen; the DRM devices and the GPU of the session, the
+ panel turned, the X server of the greeter, and the release list that
+ updates the console with that session instead of Openbox's.

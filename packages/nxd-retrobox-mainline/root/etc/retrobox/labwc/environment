@@ -1,0 +1,14 @@
+# The environment of the Retrobox labwc session on the Switch's mainline stack
+# (read by retrobox-session-labwc before it starts labwc and Retrobox).
+#
+# Mesa sees two GPUs: tegra-drm drives the panel (host1x) and nouveau renders
+# (the GM20B). labwc scans out through tegra-drm only (the nouveau card has no
+# outputs) and renders on the nouveau render node, where the driconf file
+# /opt/nxd-mesa/share/drirc.d/50-nxd-nouveau-zink.conf picks zink on NVK; the
+# games render there too (DRI_PRIME). See config/overlay/mainline/usr/local/bin/nxd-labwc.
+WLR_DRM_DEVICES=/dev/dri/by-path/platform-50000000.host1x-card
+WLR_RENDER_DRM_DEVICE=/dev/dri/by-path/platform-57000000.gpu-render
+DRI_PRIME=platform-57000000_gpu
+# NVK does not take Tegra GPUs unless asked: it is not conformant on them.
+NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+MOZ_ENABLE_WAYLAND=1

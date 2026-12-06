@@ -1,0 +1,15 @@
+#!/bin/sh
+# nxd-retrobox-mainline: takes nxd-retrobox's /etc/retrobox/releases.d/retrobox.list
+# (the release list of retrobox-update, which names Openbox's session) aside,
+# for this package's own, which names labwc's.
+set -eu
+
+case "${1:-}" in
+    install | upgrade)
+        dpkg-divert --package nxd-retrobox-mainline --add --rename \
+            --divert /etc/retrobox/releases.d/retrobox.list.nxd-retrobox \
+            /etc/retrobox/releases.d/retrobox.list > /dev/null
+        ;;
+    *) ;;
+esac
+exit 0

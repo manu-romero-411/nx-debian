@@ -1,0 +1,13 @@
+#!/bin/sh
+# nxd-retrobox-mainline: gives nxd-retrobox its release list back.
+set -eu
+
+case "${1:-}" in
+    remove | abort-install | disappear)
+        dpkg-divert --package nxd-retrobox-mainline --remove --rename \
+            --divert /etc/retrobox/releases.d/retrobox.list.nxd-retrobox \
+            /etc/retrobox/releases.d/retrobox.list > /dev/null
+        ;;
+    *) ;;
+esac
+exit 0

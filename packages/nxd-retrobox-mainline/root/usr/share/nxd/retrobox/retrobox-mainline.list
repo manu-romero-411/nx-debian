@@ -1,0 +1,9 @@
+# The releases of the Retrobox mainline image, and the list retrobox-update
+# updates it from (/etc/retrobox/releases.d/retrobox.list): the one of
+# nxd-retrobox with labwc's session instead of Openbox's, and retrobox-greeter.
+RetroboxProject/retrobox-core
+RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-labwc
+RetroboxProject/retrobox-mangohud
+RetroboxProject/retrobox-emulationstation
+RetroboxProject/retrobox-overlay
+RetroboxProject/retrobox-greeter retrobox-greeter

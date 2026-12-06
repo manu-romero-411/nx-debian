@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run by the Retrobox labwc session before it applies the screen mode: the
+# Switch's panel is mounted sideways. The touch screen follows the output.
+exec wlr-randr --output DSI-1 --transform 90

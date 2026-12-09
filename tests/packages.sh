@@ -181,7 +181,7 @@ holder.wait()
 _time.sleep(0.2)
 released = module.lock_is_running(lockfile)
 results["lock-detect"] = (no_file, no_holder, held, released) == (False, False, True, False)
-# the tap: with it, the screen is left to the lock screen; without it, it goes dark as before
+# the tap: the screen goes dark at once, with retrobox-power-manager running or not
 calls = []
 module.run = calls.append
 module.log = lambda message: None
@@ -190,7 +190,9 @@ os.makedirs(str(work / "bl/panel"))
 power = lambda: (work / "bl/panel/bl_power").read_text(encoding="ascii").strip()
 screen = module.Screen(backlights=str(work / "bl"))
 module.act("suspend", "/usr/bin/retrobox-overlay", screen, locked=True)
-results["lock-act"] = power() == "0" and calls[-1][-1] == "suspend" and calls[-1][0] in ("systemctl", "loginctl")
+results["lock-act"] = power() == "4" and calls[-1][-1] == "suspend" and calls[-1][0] in ("systemctl", "loginctl")
+screen.on()
+results["lock-lit"] = power() == "0"
 module.act("suspend", "/usr/bin/retrobox-overlay", screen, locked=False)
 results["nolock-act"] = power() == "4" and calls[-1][-1] == "suspend"
 screen.on()
@@ -243,7 +245,8 @@ check "without a backlight it may write, the screen goes dark by DPMS, as it was
 check "the backlight goes off before the suspend and on after it" grep -qx 'backlight ok' "${tmp}/power.log"
 check "with retrobox-power-manager running the window after a suspend is longer (it locks first)" grep -qx 'lock-window ok' "${tmp}/power.log"
 check "retrobox-power-manager running is its flock being held" grep -qx 'lock-detect ok' "${tmp}/power.log"
-check "with it a tap suspends and leaves the screen to the lock screen" grep -qx 'lock-act ok' "${tmp}/power.log"
+check "with it a tap darkens the screen at once too (the lock screen comes up behind it) and suspends" \
+    bash -c "grep -qx 'lock-act ok' \"\$1\" && grep -qx 'lock-lit ok' \"\$1\"" _ "${tmp}/power.log"
 check "without it a tap darkens the screen first, as before" \
     bash -c "grep -qx 'nolock-act ok' \"\$1\" && grep -qx 'nolock-lit ok' \"\$1\"" _ "${tmp}/power.log"
 # shellcheck disable=SC2016 # the literal text of the rule
@@ -323,17 +326,17 @@ check "...or at 0 without bl_power" test "$(cat "${tmp}/bl/sys/plain/brightness"
 blhook post
 check "after the resume it is on" test "$(cat "${tmp}/bl/sys/panel/bl_power")" = 0
 check "...with the brightness it had" test "$(cat "${tmp}/bl/sys/plain/brightness")" = 90
-# retrobox-greeter's lock screen up (its lock file held): it stays on screen until the display sleeps
+# retrobox-greeter's lock screen up (its lock file held): the screen is dark all the same, from the
+# tap to the resume (the lock screen takes seconds to come up and the tap seemed to do nothing)
 mkdir -p "${tmp}/bl/user/retrobox"
 flock -n -F "${tmp}/bl/user/retrobox/lockscreen.lock" sleep 30 &  # -F: sleep itself holds it
 blholder=$!
 sleep 0.3
 NXD_LOCKSCREEN_FILES="${tmp}/bl/user/retrobox/lockscreen.lock" blhook pre
-check "with the lock screen up the backlight is left on before the suspend" test "$(cat "${tmp}/bl/sys/panel/bl_power")" = 0
-kill "${blholder}" 2> /dev/null || true; wait "${blholder}" 2> /dev/null || true
-NXD_LOCKSCREEN_FILES="${tmp}/bl/user/retrobox/lockscreen.lock" blhook pre
-check "...and turned off again once it is gone (a stale lock file means nothing)" test "$(cat "${tmp}/bl/sys/panel/bl_power")" = 4
+check "with the lock screen up the backlight is off before the suspend all the same" test "$(cat "${tmp}/bl/sys/panel/bl_power")" = 4
 blhook post
+check "...and lit at the resume" test "$(cat "${tmp}/bl/sys/panel/bl_power")" = 0
+kill "${blholder}" 2> /dev/null || true; wait "${blholder}" 2> /dev/null || true
 check "the hook is in nxd-common, executable" \
     grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-backlight$' <<< "$(dpkg-deb -c "${COMMON}")"
 

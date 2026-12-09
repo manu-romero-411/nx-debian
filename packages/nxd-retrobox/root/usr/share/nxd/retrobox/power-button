@@ -7,18 +7,23 @@ console (systemctl suspend); held for HOLD seconds, it opens the Retrobox
 overlay's power options (retrobox-overlay --power: sleep, restart, turn off)
 at once, without waiting for the release.
 
-With retrobox-power-manager running (retrobox-greeter) a tap only suspends:
-logind tells it, it puts the lock screen up (LightDM's greeter on its VT,
-which the console's LightDM session uses, or one drawn in the session), and
-the lock screen owns the screen from then on (it covers the second and a half
-the kernel takes to suspend, turns the screen off itself when idle, and
-lights it at the resume); the suspend follows when the lock screen is up.
-Without retrobox-power-manager the
-screen goes dark at once instead: the kernel takes about a second and a half
-to suspend the devices, and the display is among the last. The backlight is
-turned off (bl_power 4, which nxd-common's udev rule lets the video group
-write); without one that it may write, X's DPMS (xset dpms force off, which
-the Switch's X driver ignores). At the resume it is lit again.
+The screen goes dark at once on a tap, with or without retrobox-power-manager
+(retrobox-greeter): the kernel takes about a second and a half to suspend the
+devices, the display is among the last, and with LightDM's greeter as the lock
+screen (an X server on its own VT) the lock screen takes seconds to come up, so
+a lit screen made the tap seem to do nothing. The backlight is turned off
+(bl_power 4, which nxd-common's udev rule lets the video group write); without
+one that it may write, X's DPMS (xset dpms force off, which the Switch's X
+driver ignores). At the resume it is lit again.
+
+With retrobox-power-manager running a tap only suspends: logind tells it, it
+puts the lock screen up behind the dark screen (LightDM's greeter on its VT,
+which the console's LightDM session uses, or one drawn in the session), turns
+the sound off and holds the gamepads, and the lock screen, which asks logind
+whether a suspend is under way, lights nothing and counts no press until the
+resume (which it is already drawn for). The suspend follows when the lock
+screen is up. The lock screen does not count this button as one of its
+presses either: a tap on it suspends the console again.
 
 The Switch's button (max77620_onoff, the PMIC's) sends KEY_SLEEP, which
 logind calls the suspend key, not KEY_POWER; KEY_POWER counts as the same
@@ -274,18 +279,18 @@ def lock_is_running(path: Path | None = None) -> bool:
 
 def act(action: str, overlay: str | None, screen: Screen, locked: bool = False) -> None:
     """Does ACTION: suspends, opens the overlay's power options, or lights the
-    screen when the window after a suspend closes. LOCKED: retrobox-power-manager is
-    running, so the lock screen takes the screen and this does not darken it."""
+    screen when the window after a suspend closes. The screen goes dark at once
+    when suspending. LOCKED: retrobox-power-manager is running, so the lock screen
+    comes up behind the dark screen (and the sound goes off, the pads are held)."""
     log(action)
     if action == "settled":
         screen.on()
     elif action == "menu" and overlay:
         run([overlay, "--power"])
     elif action == "suspend" or not overlay:
+        screen.off()
         if locked:
-            log("retrobox-power-manager is running: the lock screen takes the screen")
-        else:
-            screen.off()
+            log("retrobox-power-manager is running: the lock screen comes up behind the dark screen")
         run(["systemctl", "suspend"] if shutil.which("systemctl") else ["loginctl", "suspend"])
 
 

@@ -525,14 +525,18 @@ option is ignored. If the screen is still black after that, the logs are
     `max77620_onoff`, sends `KEY_SLEEP`, logind's suspend key): a tap suspends (standby), holding it 0.65 s opens the
     overlay's power options (`retrobox-overlay --power`: sleep, restart, turn
     off) without waiting for the release; the press that wakes the console up
-    is ignored. With `retrobox-power-manager` running (retrobox-greeter, started
-    by its step `70-retrobox-power-manager`) a tap only suspends: logind tells
-    it, it asks LightDM to lock (the greeter on its own VT), the lock screen owns
-    the screen from then on (it turns it off itself, by `bl_power`), and the
-    suspend follows when it is up. Without it,
-    on a tap the backlight goes off at once (`bl_power`, which
+    is ignored. On a tap the backlight goes off at once (`bl_power`, which
     nxd-common's udev rule `70-nxd-backlight.rules` lets the video group
-    write; X's DPMS does nothing on the Switch). Without the session (or the inhibitor), logind does it
+    write; X's DPMS does nothing on the Switch), with `retrobox-power-manager`
+    running or not: the lock screen of LightDM takes seconds to come up, and a
+    lit screen made the tap seem to do nothing. With `retrobox-power-manager`
+    running (retrobox-greeter, started by its step
+    `70-retrobox-power-manager`) a tap only suspends: logind tells
+    it, it turns the sound off and holds the gamepads, asks LightDM to lock (the
+    greeter on its own VT) behind the dark screen, and the suspend follows when
+    it is up. The lock screen asks logind whether a suspend is under way: until
+    the resume it lights nothing and counts no press, and it never counts this
+    button as one (a tap on it suspends again). Without the session (or the inhibitor), logind does it
     (`etc/systemd/logind.conf.d/10-nxd-power.conf`, with
     `PowerKeyIgnoreInhibited=no` and `SuspendKeyIgnoreInhibited=no` so that
     the inhibitor counts): a tap
@@ -558,9 +562,8 @@ option is ignored. If the screen is still black after that, the logs are
     nxd-audio` says when one never came back); the backlight goes off as soon as a suspend starts and comes back at the
     resume (`/usr/lib/systemd/system-sleep/nxd-backlight`, nxd-common:
     suspending the devices takes about 1.4 s and the display is among the
-    last ones, so the screen stayed lit that long after the tap), unless
-    retrobox-greeter's lock screen is up: then it is what that second and a
-    half shows.
+    last ones, so the screen stayed lit that long after the tap), lock screen
+    up or not: the resume lights it with the lock screen already drawn.
   - The compositor is closed across the suspend and reopened at the resume
     (`/usr/lib/systemd/system-sleep/nxd-picom`, above): left running, the
     screen is black on the resume.

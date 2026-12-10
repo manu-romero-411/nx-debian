@@ -18,6 +18,8 @@ x11-xserver-utils
 xauth
 
 pipewire-pulse
+# ALSA's "pulse" plugin: EmulationStation's volume goes through it
+libasound2-plugins
 rtkit
 wireplumber
 libspa-0.2-bluetooth

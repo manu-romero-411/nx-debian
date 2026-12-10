@@ -78,11 +78,7 @@ What differs from the L4T Retrobox image:
 `nxd-retrobox-mainline` carries the rest:
 
 - `/etc/retrobox/labwc/environment` and `autostart`: the DRM devices and the
-  GPU of the session (as `nxd-labwc`), `WLR_SCENE_DEBUG_DAMAGE=rerender`
-  (labwc repaints the whole output every frame: with partial repaints, a
-  surface composed over an NVK client, a layer-shell overlay for one, showed
-  scanning bands; the frames cross from nouveau to tegra-drm and the stack has
-  no explicit sync), and the panel turned before Retrobox
+  GPU of the session (as `nxd-labwc`), and the panel turned before Retrobox
   draws (`wlr-randr --output DSI-1 --transform 90`);
 - `/etc/retrobox/retrobox.ini.d/60-nxd-mainline.ini`:
   `labwc_start = display-manager` and `labwc_on_quit = poweroff`;

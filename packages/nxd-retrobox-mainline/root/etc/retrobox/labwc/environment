@@ -11,11 +11,4 @@ WLR_RENDER_DRM_DEVICE=/dev/dri/by-path/platform-57000000.gpu-render
 DRI_PRIME=platform-57000000_gpu
 # NVK does not take Tegra GPUs unless asked: it is not conformant on them.
 NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1
-# Repaint the whole output on every frame. With partial repaints (damage
-# tracking) a client's frame composed with another surface, a layer-shell
-# overlay for one, showed horizontal scanning bands and flicker: the frames
-# cross from the nouveau render node to tegra-drm's scanout buffers, and the
-# stack has no explicit sync (labwc does not advertise wp_linux_drm_syncobj).
-# Repainting everything cured it; the panel is 1280x720, so it costs little.
-WLR_SCENE_DEBUG_DAMAGE=rerender
 MOZ_ENABLE_WAYLAND=1

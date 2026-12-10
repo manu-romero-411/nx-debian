@@ -19,9 +19,6 @@ export WLR_RENDER_DRM_DEVICE=/dev/dri/by-path/platform-57000000.gpu-render
 export DRI_PRIME=platform-57000000_gpu
 # NVK does not take Tegra GPUs unless asked: it is not conformant on them.
 export NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1
-# Repaint the whole output every frame: partial repaints showed scanning bands
-# when a surface was composed over a client (see the Retrobox environment file).
-export WLR_SCENE_DEBUG_DAMAGE=rerender
 export MOZ_ENABLE_WAYLAND=1
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=labwc:wlroots

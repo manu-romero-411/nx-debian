@@ -1,0 +1,140 @@
+# tracer: nop
+#
+# entries-in-buffer/entries-written: 3012/3012   #P:4
+#
+#                                _-----=> irqs-off/BH-disabled
+#                               / _----=> need-resched
+#                              | / _---=> hardirq/softirq
+#                              || / _--=> preempt-depth
+#                              ||| / _-=> migrate-disable
+#                              |||| /     delay
+#           TASK-PID     CPU#  |||||  TIMESTAMP  FUNCTION
+#              | |         |   |||||     |         |
+ emulationstatio-1387    [000] .....   745.043243: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=571 seqno=19634
+ emulationstatio-1387    [000] d..1.   745.043248: dma_fence_signaled: driver=dma_fence_chain timeline=unbound context=571 seqno=19635
+  emulation:zfq0-1403    [002] .....   745.046926: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=568 seqno=19638
+  emulation:zfq0-1403    [002] .....   745.046927: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=569 seqno=19638
+  emulation:zfq0-1403    [002] ...1.   745.046931: dma_fence_init: driver=dma_fence_chain timeline=unbound context=571 seqno=19636
+  emulation:zfq0-1403    [002] .....   745.046936: drm_sched_job_queue: dev=57000000.gpu, fence=569:19638, ring=nouveau_sched, job count:0, hw job count:0, client_id:26
+  emulation:zfq0-1403    [002] .....   745.046937: drm_sched_job_add_dep: fence=569:19638 depends on fence=0:0
+     kworker/2:1-3622    [002] .....   745.047047: drm_sched_job_run: dev=57000000.gpu, fence=569:19638, ring=nouveau_sched, job count:0, hw job count:3, client_id:26
+ emulationstatio-1387    [000] .....   745.047057: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=569 seqno=19632
+     kworker/2:1-3622    [002] .....   745.047058: dma_fence_init: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19638
+ emulationstatio-1387    [000] .....   745.047059: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=568 seqno=19632
+ emulationstatio-1387    [000] .....   745.047061: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=9 seqno=19632
+     kworker/2:1-3622    [002] d..1.   745.047063: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=568 seqno=19638
+     kworker/2:1-3622    [002] d..1.   745.047065: dma_fence_enable_signal: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19638
+      labwc:zfq0-1111    [003] .....   745.047813: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=538 seqno=19212
+      labwc:zfq0-1111    [003] .....   745.047816: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=539 seqno=19212
+      labwc:zfq0-1111    [003] ...1.   745.047824: dma_fence_init: driver=dma_fence_chain timeline=unbound context=549 seqno=19209
+      labwc:zfq0-1111    [003] .....   745.047827: drm_sched_job_queue: dev=57000000.gpu, fence=539:19212, ring=nouveau_sched, job count:0, hw job count:0, client_id:14
+      labwc:zfq0-1111    [003] .....   745.047830: drm_sched_job_add_dep: fence=539:19212 depends on fence=569:19638
+      labwc:zfq0-1111    [003] .....   745.047830: drm_sched_job_add_dep: fence=539:19212 depends on fence=0:0
+      labwc:zfq0-1111    [003] .....   745.047937: dma_fence_destroy: driver=dma_fence_chain timeline=unbound context=549 seqno=19208
+     kworker/3:1-3488    [003] .....   745.047978: drm_sched_job_unschedulable: fence=539:19212 depends on unsignalled fence=569:19638
+          <idle>-0       [000] d.h2.   745.051734: drm_vblank_event_delivered: file=0000000081556a2e, crtc=0, seq=44620
+          <idle>-0       [000] d.h2.   745.051741: drm_vblank_event: crtc=0, seq=44620, time=745339832414, high-prec=false
+     kworker/0:3-91      [000] d..1.   745.052104: dma_fence_signaled: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19638
+     kworker/0:3-91      [000] d..1.   745.052107: drm_sched_job_done: fence=569:19638 signaled
+     kworker/0:3-91      [000] d..2.   745.052109: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=569 seqno=19638
+     kworker/0:3-91      [000] .....   745.052121: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=539 seqno=19211
+     kworker/0:3-91      [000] .....   745.052122: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=538 seqno=19211
+     kworker/0:3-91      [000] .....   745.052124: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=6 seqno=19211
+     kworker/0:3-91      [000] .....   745.052129: drm_sched_job_run: dev=57000000.gpu, fence=539:19212, ring=nouveau_sched, job count:0, hw job count:3, client_id:14
+     kworker/0:3-91      [000] .....   745.052138: dma_fence_init: driver=nouveau timeline=labwc[1093] context=6 seqno=19212
+     kworker/0:3-91      [000] d..1.   745.052141: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=538 seqno=19212
+     kworker/0:3-91      [000] d..1.   745.052143: dma_fence_enable_signal: driver=nouveau timeline=labwc[1093] context=6 seqno=19212
+     kworker/0:3-91      [000] d..1.   745.055512: dma_fence_signaled: driver=nouveau timeline=labwc[1093] context=6 seqno=19212
+     kworker/0:3-91      [000] d..1.   745.055514: drm_sched_job_done: fence=539:19212 signaled
+     kworker/0:3-91      [000] d..2.   745.055515: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=539 seqno=19212
+          <idle>-0       [000] d.h2.   745.068399: drm_vblank_event: crtc=0, seq=44621, time=745356497830, high-prec=false
+          <idle>-0       [000] d.h2.   745.085064: drm_vblank_event: crtc=0, seq=44622, time=745373161424, high-prec=false
+ emulationstatio-1387    [000] .....   745.087281: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=571 seqno=19635
+ emulationstatio-1387    [000] d..1.   745.087286: dma_fence_signaled: driver=dma_fence_chain timeline=unbound context=571 seqno=19636
+  emulation:zfq0-1403    [002] .....   745.093646: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=568 seqno=19639
+  emulation:zfq0-1403    [002] .....   745.093655: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=569 seqno=19639
+  emulation:zfq0-1403    [002] ...1.   745.093669: dma_fence_init: driver=dma_fence_chain timeline=unbound context=571 seqno=19637
+  emulation:zfq0-1403    [002] .....   745.093681: drm_sched_job_queue: dev=57000000.gpu, fence=569:19639, ring=nouveau_sched, job count:0, hw job count:0, client_id:26
+  emulation:zfq0-1403    [002] .....   745.093687: drm_sched_job_add_dep: fence=569:19639 depends on fence=0:0
+     kworker/2:1-3622    [002] .....   745.093751: drm_sched_job_run: dev=57000000.gpu, fence=569:19639, ring=nouveau_sched, job count:0, hw job count:3, client_id:26
+     kworker/2:1-3622    [002] .....   745.093789: dma_fence_init: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19639
+     kworker/2:1-3622    [002] d..1.   745.093805: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=568 seqno=19639
+     kworker/2:1-3622    [002] d..1.   745.093810: dma_fence_enable_signal: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19639
+ emulationstatio-1387    [000] .....   745.094248: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=569 seqno=19636
+ emulationstatio-1387    [000] .....   745.094255: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=568 seqno=19636
+ emulationstatio-1387    [000] .....   745.094259: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=9 seqno=19636
+      labwc:zfq0-1111    [003] .....   745.096482: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=538 seqno=19213
+      labwc:zfq0-1111    [003] .....   745.096488: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=539 seqno=19213
+      labwc:zfq0-1111    [003] ...1.   745.096508: dma_fence_init: driver=dma_fence_chain timeline=unbound context=549 seqno=19210
+      labwc:zfq0-1111    [003] .....   745.096519: drm_sched_job_queue: dev=57000000.gpu, fence=539:19213, ring=nouveau_sched, job count:0, hw job count:0, client_id:14
+      labwc:zfq0-1111    [003] .....   745.096523: drm_sched_job_add_dep: fence=539:19213 depends on fence=0:0
+      labwc:zfq0-1111    [003] .....   745.096525: drm_sched_job_add_dep: fence=539:19213 depends on fence=569:19639
+     kworker/3:1-3488    [003] .....   745.096618: drm_sched_job_unschedulable: fence=539:19213 depends on unsignalled fence=569:19639
+      labwc:zfq0-1111    [003] .....   745.096854: dma_fence_destroy: driver=dma_fence_chain timeline=unbound context=549 seqno=19209
+          <idle>-0       [000] d.h2.   745.101755: drm_vblank_event_delivered: file=0000000081556a2e, crtc=0, seq=44623
+          <idle>-0       [000] d.h2.   745.101778: drm_vblank_event: crtc=0, seq=44623, time=745389837829, high-prec=false
+     kworker/0:3-91      [000] d..1.   745.113274: dma_fence_signaled: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19639
+     kworker/0:3-91      [000] d..1.   745.113278: drm_sched_job_done: fence=569:19639 signaled
+     kworker/0:3-91      [000] d..2.   745.113280: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=569 seqno=19639
+     kworker/0:3-91      [000] .....   745.113294: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=539 seqno=19212
+     kworker/0:3-91      [000] .....   745.113296: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=538 seqno=19212
+     kworker/0:3-91      [000] .....   745.113297: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=6 seqno=19212
+     kworker/0:3-91      [000] .....   745.113303: drm_sched_job_run: dev=57000000.gpu, fence=539:19213, ring=nouveau_sched, job count:0, hw job count:3, client_id:14
+     kworker/0:3-91      [000] .....   745.113313: dma_fence_init: driver=nouveau timeline=labwc[1093] context=6 seqno=19213
+     kworker/0:3-91      [000] d..1.   745.113317: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=538 seqno=19213
+     kworker/0:3-91      [000] d..1.   745.113319: dma_fence_enable_signal: driver=nouveau timeline=labwc[1093] context=6 seqno=19213
+     kworker/0:3-91      [000] d..1.   745.115649: dma_fence_signaled: driver=nouveau timeline=labwc[1093] context=6 seqno=19213
+     kworker/0:3-91      [000] d..1.   745.115654: drm_sched_job_done: fence=539:19213 signaled
+     kworker/0:3-91      [000] d..2.   745.115658: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=539 seqno=19213
+          <idle>-0       [000] d.h2.   745.118400: drm_vblank_event: crtc=0, seq=44624, time=745406493194, high-prec=false
+          <idle>-0       [000] d.h2.   745.135064: drm_vblank_event: crtc=0, seq=44625, time=745423155954, high-prec=false
+ emulationstatio-1387    [003] .....   745.135260: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=571 seqno=19636
+ emulationstatio-1387    [003] d..1.   745.135265: dma_fence_signaled: driver=dma_fence_chain timeline=unbound context=571 seqno=19637
+  emulation:zfq0-1403    [002] .....   745.139360: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=568 seqno=19640
+  emulation:zfq0-1403    [002] .....   745.139363: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=569 seqno=19640
+  emulation:zfq0-1403    [002] ...1.   745.139368: dma_fence_init: driver=dma_fence_chain timeline=unbound context=571 seqno=19638
+  emulation:zfq0-1403    [002] .....   745.139372: drm_sched_job_queue: dev=57000000.gpu, fence=569:19640, ring=nouveau_sched, job count:0, hw job count:0, client_id:26
+  emulation:zfq0-1403    [002] .....   745.139374: drm_sched_job_add_dep: fence=569:19640 depends on fence=0:0
+     kworker/2:1-3622    [002] .....   745.139399: drm_sched_job_run: dev=57000000.gpu, fence=569:19640, ring=nouveau_sched, job count:0, hw job count:3, client_id:26
+     kworker/2:1-3622    [002] .....   745.139410: dma_fence_init: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19640
+     kworker/2:1-3622    [002] d..1.   745.139415: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=568 seqno=19640
+     kworker/2:1-3622    [002] d..1.   745.139417: dma_fence_enable_signal: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19640
+ emulationstatio-1387    [003] .....   745.139581: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=569 seqno=19637
+ emulationstatio-1387    [003] .....   745.139584: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=568 seqno=19637
+ emulationstatio-1387    [003] .....   745.139585: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=9 seqno=19637
+      labwc:zfq0-1111    [003] .....   745.140440: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=538 seqno=19214
+      labwc:zfq0-1111    [003] .....   745.140442: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=539 seqno=19214
+      labwc:zfq0-1111    [003] ...1.   745.140449: dma_fence_init: driver=dma_fence_chain timeline=unbound context=549 seqno=19211
+      labwc:zfq0-1111    [003] .....   745.140452: drm_sched_job_queue: dev=57000000.gpu, fence=539:19214, ring=nouveau_sched, job count:0, hw job count:0, client_id:14
+      labwc:zfq0-1111    [003] .....   745.140454: drm_sched_job_add_dep: fence=539:19214 depends on fence=569:19640
+      labwc:zfq0-1111    [003] .....   745.140455: drm_sched_job_add_dep: fence=539:19214 depends on fence=0:0
+      labwc:zfq0-1111    [003] .....   745.140529: dma_fence_destroy: driver=dma_fence_chain timeline=unbound context=549 seqno=19210
+     kworker/3:1-3488    [003] .....   745.140572: drm_sched_job_unschedulable: fence=539:19214 depends on unsignalled fence=569:19640
+     kworker/0:3-91      [000] d..1.   745.143892: dma_fence_signaled: driver=nouveau timeline=emulationstatio[1387] context=9 seqno=19640
+     kworker/0:3-91      [000] d..1.   745.143895: drm_sched_job_done: fence=569:19640 signaled
+     kworker/0:3-91      [000] d..2.   745.143897: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=569 seqno=19640
+     kworker/0:3-91      [000] .....   745.143924: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=539 seqno=19213
+     kworker/0:3-91      [000] .....   745.143926: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=538 seqno=19213
+     kworker/0:3-91      [000] .....   745.143927: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=6 seqno=19213
+     kworker/0:3-91      [000] .....   745.143931: drm_sched_job_run: dev=57000000.gpu, fence=539:19214, ring=nouveau_sched, job count:0, hw job count:3, client_id:14
+     kworker/0:3-91      [000] .....   745.143940: dma_fence_init: driver=nouveau timeline=labwc[1093] context=6 seqno=19214
+     kworker/0:3-91      [000] d..1.   745.143943: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=538 seqno=19214
+     kworker/0:3-91      [000] d..1.   745.143944: dma_fence_enable_signal: driver=nouveau timeline=labwc[1093] context=6 seqno=19214
+     kworker/0:3-91      [000] d..1.   745.146987: dma_fence_signaled: driver=nouveau timeline=labwc[1093] context=6 seqno=19214
+     kworker/0:3-91      [000] d..1.   745.146990: drm_sched_job_done: fence=539:19214 signaled
+     kworker/0:3-91      [000] d..2.   745.146991: dma_fence_signaled: driver=drm_sched timeline=nouveau_sched context=539 seqno=19214
+          <idle>-0       [000] d.h2.   745.151735: drm_vblank_event_delivered: file=0000000081556a2e, crtc=0, seq=44626
+          <idle>-0       [000] d.h2.   745.151743: drm_vblank_event: crtc=0, seq=44626, time=745439821891, high-prec=false
+          <idle>-0       [000] d.h2.   745.168399: drm_vblank_event: crtc=0, seq=44627, time=745456486838, high-prec=false
+ emulationstatio-1387    [000] .N...   745.180607: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=571 seqno=19637
+ emulationstatio-1387    [000] d..1.   745.180638: dma_fence_signaled: driver=dma_fence_chain timeline=unbound context=571 seqno=19638
+ emulationstatio-1387    [000] d.h1.   745.185091: drm_vblank_event: crtc=0, seq=44628, time=745473167826, high-prec=false
+  emulation:zfq0-1403    [002] .....   745.189870: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=568 seqno=19641
+  emulation:zfq0-1403    [002] .....   745.189876: dma_fence_init: driver=drm_sched timeline=nouveau_sched context=569 seqno=19641
+  emulation:zfq0-1403    [002] ...1.   745.189891: dma_fence_init: driver=dma_fence_chain timeline=unbound context=571 seqno=19639
+  emulation:zfq0-1403    [002] .....   745.189904: drm_sched_job_queue: dev=57000000.gpu, fence=569:19641, ring=nouveau_sched, job count:0, hw job count:0, client_id:26
+  emulation:zfq0-1403    [002] .....   745.189911: drm_sched_job_add_dep: fence=569:19641 depends on fence=0:0
+     kworker/2:1-3622    [002] .....   745.190360: drm_sched_job_run: dev=57000000.gpu, fence=569:19641, ring=nouveau_sched, job count:0, hw job count:3, client_id:26
+ emulationstatio-1387    [000] .....   745.190385: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=569 seqno=19635
+ emulationstatio-1387    [000] .....   745.190391: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=568 seqno=19635
+ emulationstatio-1387    [000] .....   745.190395: dma_fence_destroy: driver=detached-driver timeline=signaled-timeline context=9 seqno=19635

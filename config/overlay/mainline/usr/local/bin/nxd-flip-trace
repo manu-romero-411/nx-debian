@@ -1,0 +1,207 @@
+#!/usr/bin/python3
+# pylint: disable=invalid-name
+"""Tools to chase tearing on the Switch's display (mainline kernel).
+
+  nxd-flip-trace env [--process NAME]
+      Prints the graphics environment of a running session process (by
+      default EmulationStation) as export lines, so that a shell over ssh can
+      run Wayland and Vulkan clients as the session does:
+      eval "$(nxd-flip-trace env)"
+
+  nxd-flip-trace capture [SECONDS] [-o FILE]        (as root)
+      Records the dma_fence, drm (vblank) and gpu_scheduler tracepoints for
+      SECONDS (4 by default) into FILE (/tmp/trace.txt), then analyses it.
+      Needs a kernel with tracing (CONFIG_FTRACE) and tracefs.
+
+  nxd-flip-trace flips FILE [--compositor NAME]
+      Analyses a capture: for every page flip, whether the GPU job of the
+      compositor that drew the frame had finished when the display started
+      to scan it. A flip applied before its job ended shows a torn picture:
+      the display reads a buffer the GPU is still writing.
+"""
+
+import argparse
+import dataclasses
+import os
+import re
+import shlex
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+# Every path below lives under this one: the tests point it at a fake tree.
+ROOT = os.environ.get("NXD_TRACE_ROOT", "")
+TRACEFS = Path(f"{ROOT}/sys/kernel/tracing")
+PROC = Path(f"{ROOT}/proc")
+
+EVENT_GROUPS = ("dma_fence", "drm", "gpu_scheduler")
+BUFFER_KB = 32768
+# One refresh of the panel (60 Hz), to turn a delay into a position on screen.
+FRAME_MS = 1000 / 60
+
+# What the session's graphics clients need from their environment.
+ENV_PREFIXES = ("WAYLAND_", "XDG_RUNTIME_DIR", "DBUS_SESSION", "DRI_", "NVK_", "VK_",
+                "MESA", "LIBGL", "__GLX", "__EGL", "LD_LIBRARY_PATH", "SDL_", "ZINK_",
+                "GALLIUM")
+
+LINE_RE = re.compile(
+    r"^\s*(?P<task>.+?)-(?P<pid>\d+)\s+\[\d+\]\s+\S+\s+(?P<time>\d+\.\d+): "
+    r"(?P<event>\w+): (?P<rest>.*)$")
+FENCE_RE = re.compile(r"fence=(\d+:\d+)")
+
+
+@dataclasses.dataclass
+class Job:
+    """A GPU job of the DRM scheduler, by the times of its events (seconds)."""
+
+    task: str = ""
+    queue: float | None = None
+    run: float | None = None
+    done: float | None = None
+
+
+def session_env(process: str) -> list[str]:
+    """Export lines for the graphics environment of the process named `process`."""
+    for entry in sorted(PROC.glob("[0-9]*")):
+        try:
+            argv = (entry / "cmdline").read_bytes().split(b"\0")
+            if os.path.basename(argv[0].decode(errors="replace")) != process:
+                continue
+            raw = (entry / "environ").read_bytes()
+        except OSError:
+            continue
+        lines = []
+        for item in raw.split(b"\0"):
+            name, _, value = item.decode(errors="replace").partition("=")
+            if name.startswith(ENV_PREFIXES):
+                lines.append(f"export {name}={shlex.quote(value)}")
+        return lines
+    return []
+
+
+def parse(path: str) -> list[tuple[float, str, str, str]]:
+    """The events of a trace: (time, event, rest of the line, task)."""
+    events = []
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            match = LINE_RE.match(line)
+            if match:
+                events.append((float(match["time"]), match["event"],
+                               match["rest"].strip(), match["task"]))
+    return events
+
+
+def collect_jobs(events: list[tuple[float, str, str, str]]) -> dict[str, Job]:
+    """The scheduler jobs of a trace, by fence."""
+    jobs: dict[str, Job] = {}
+    for when, event, rest, task in events:
+        if not event.startswith("drm_sched_job_"):
+            continue
+        match = FENCE_RE.search(rest)
+        if not match:
+            continue
+        job = jobs.setdefault(match[1], Job())
+        if event == "drm_sched_job_queue":
+            job.queue, job.task = when, task
+        elif event == "drm_sched_job_run":
+            job.run = when
+        elif event == "drm_sched_job_done":
+            job.done = when
+    return jobs
+
+
+def analyse(path: str, compositor: str) -> int:
+    """Prints how many page flips were applied before their GPU job ended."""
+    events = parse(path)
+    if not events:
+        print(f"{path}: no events", file=sys.stderr)
+        return 1
+    jobs = [job for job in collect_jobs(events).values()
+            if job.task.startswith(compositor) and None not in (job.queue, job.run, job.done)]
+    jobs.sort(key=lambda job: job.queue or 0)
+    flips = [when for when, event, _, _ in events if event == "drm_vblank_event_delivered"]
+    waits = sum(1 for _, event, _, _ in events if event == "dma_fence_wait_start")
+    span = events[-1][0] - events[0][0]
+    print(f"{len(events)} events in {span:.1f} s; {len(flips)} flips delivered; "
+          f"{len(jobs)} jobs of {compositor}; {waits} fence waits")
+    late = []
+    for flip in flips:
+        queued = [job for job in jobs if (job.queue or 0) < flip]
+        if queued:
+            late.append((queued[-1].done - flip) * 1000)
+    if not late:
+        print("no flip to match with a job of the compositor")
+        return 1
+    torn = [ms for ms in late if ms > 0]
+    print(f"flips applied before the job that draws them ended: {len(torn)} of {len(late)} "
+          f"({100 * len(torn) // len(late)}%)")
+    if torn:
+        print(f"  late by {statistics.median(torn):.1f} ms (median), {max(torn):.1f} ms (max); "
+              f"a refresh lasts {FRAME_MS:.1f} ms")
+    if jobs:
+        print(f"GPU time of a {compositor} job: "
+              f"{statistics.median((job.done - job.run) * 1000 for job in jobs):.1f} ms (median)")
+    return 0
+
+
+def capture(seconds: float, output: str) -> int:
+    """Records the tracepoints for `seconds` into `output`, and analyses them."""
+    if not (TRACEFS / "events" / "enable").exists() and not ROOT:
+        subprocess.run(["mount", "-t", "tracefs", "nodev", str(TRACEFS)], check=False)
+    if not (TRACEFS / "events" / "enable").exists():
+        print("no tracefs: the kernel needs CONFIG_FTRACE", file=sys.stderr)
+        return 1
+    try:
+        (TRACEFS / "tracing_on").write_text("0")
+        (TRACEFS / "trace").write_text("")
+        (TRACEFS / "trace_clock").write_text("global")
+        (TRACEFS / "buffer_size_kb").write_text(str(BUFFER_KB))
+        (TRACEFS / "events" / "enable").write_text("0")
+        for group in EVENT_GROUPS:
+            if (TRACEFS / "events" / group).is_dir():
+                (TRACEFS / "events" / group / "enable").write_text("1")
+        (TRACEFS / "tracing_on").write_text("1")
+        time.sleep(seconds)
+    except PermissionError:
+        print("the tracepoints can only be switched by root", file=sys.stderr)
+        return 1
+    finally:
+        if (TRACEFS / "tracing_on").exists():
+            (TRACEFS / "tracing_on").write_text("0")
+    Path(output).write_text((TRACEFS / "trace").read_text(), encoding="utf-8")
+    (TRACEFS / "events" / "enable").write_text("0")
+    for group in EVENT_GROUPS:
+        if (TRACEFS / "events" / group).is_dir():
+            (TRACEFS / "events" / group / "enable").write_text("0")
+    return analyse(output, "labwc")
+
+
+def main() -> int:
+    """The command line."""
+    parser = argparse.ArgumentParser(prog="nxd-flip-trace", description=__doc__.split("\n", 1)[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    env = commands.add_parser("env", help="print the session's graphics environment")
+    env.add_argument("--process", default="emulationstation")
+    cap = commands.add_parser("capture", help="record the tracepoints, then analyse them")
+    cap.add_argument("seconds", nargs="?", type=float, default=4.0)
+    cap.add_argument("-o", "--output", default="/tmp/trace.txt")
+    flips = commands.add_parser("flips", help="analyse a capture")
+    flips.add_argument("file")
+    flips.add_argument("--compositor", default="labwc")
+    args = parser.parse_args()
+    if args.command == "env":
+        lines = session_env(args.process)
+        if not lines:
+            print(f"nxd-flip-trace: no running {args.process} of yours", file=sys.stderr)
+            return 1
+        print("\n".join(lines))
+        return 0
+    if args.command == "capture":
+        return capture(args.seconds, args.output)
+    return analyse(args.file, args.compositor)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -62,15 +62,21 @@ check "env without that process fails" \
 
 # A capture, on a fake tracefs (with the programs' CPU use and the clocks)
 trace="${tmp}/trace"
+gpu_dir="${trace}/sys/class/devfreq/57000000.gpu"
 mkdir -p "${trace}/proc/200" "${trace}/proc/201" "${trace}/sys/devices/system/cpu/cpu0/cpufreq" \
-    "${trace}/sys/kernel/debug/clk/gpu"
+    "${trace}/sys/kernel/debug/clk/emc" "${gpu_dir}"
 printf '/usr/bin/labwc\0' > "${trace}/proc/200/cmdline"
 printf '200 (labwc) S 1 1 1 0 -1 0 0 0 0 0 40 10 0 0 20 0 1 0 1 1 1' > "${trace}/proc/200/stat"
 printf '/opt/retrobox/frontend/emulationstation\0' > "${trace}/proc/201/cmdline"
 printf '201 (emulationstatio) S 1 1 1 0 -1 0 0 0 0 0 70 5 0 0 20 0 1 0 1 1 1' > "${trace}/proc/201/stat"
 printf '1785000\n' > "${trace}/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"
 printf 'schedutil\n' > "${trace}/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
-printf '768000000\n' > "${trace}/sys/kernel/debug/clk/gpu/clk_rate"
+printf '1866000000\n' > "${trace}/sys/kernel/debug/clk/emc/clk_rate"
+printf '768000000\n' > "${gpu_dir}/cur_freq"
+printf 'simple_ondemand\n' > "${gpu_dir}/governor"
+printf '76800000\n' > "${gpu_dir}/min_freq"
+printf '998400000\n' > "${gpu_dir}/max_freq"
+printf '     From  :   To\n           :  307200000  768000000   time(ms)\n*  307200000:          0          3       600\n   768000000:          2          0       400\nTotal transition : 5\n' > "${gpu_dir}/trans_stat"
 mkdir -p "${trace}/sys/kernel/tracing/events/dma_fence" \
     "${trace}/sys/kernel/tracing/events/drm" "${trace}/sys/kernel/tracing/events/gpu_scheduler"
 touch "${trace}/sys/kernel/tracing/"{tracing_on,trace,trace_clock,buffer_size_kb} \
@@ -82,7 +88,29 @@ status=$?
 set -e
 cap_out="$(NXD_TRACE_ROOT="${trace}" "${TOOL}" capture 0 -o "${tmp}/out2.txt" 2> /dev/null || true)"
 check "a capture says the CPU use of the session's programs" grep -q '^CPU (of one core): es [0-9]*%, labwc [0-9]*%$' <<< "${cap_out}"
-check "...and the clocks" grep -q '^clocks: cpu0 1785 MHz (schedutil); gpu 768 MHz$' <<< "${cap_out}"
+check "...and the clocks, the GPU's with its limits" grep -q \
+    '^clocks: cpu0 1785 MHz (schedutil); gpu 768 MHz (simple_ondemand, 77-998 MHz allowed); emc 1866 MHz$' <<< "${cap_out}"
+
+# The time the GPU spent at each clock, from devfreq's trans_stat before and after
+share="$(NXD_TRACE_ROOT="${trace}" python3 -I - "${TOOL}" << 'PY'
+import importlib.machinery
+import importlib.util
+import sys
+
+loader = importlib.machinery.SourceFileLoader("nxd_flip_trace", sys.argv[1])
+spec = importlib.util.spec_from_loader("nxd_flip_trace", loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+before = module.gpu_times()
+after = {freq: ms + (300 if freq == 307200000 else 100) for freq, ms in before.items()}
+print(before)
+print({freq: round(pct) for freq, pct in module.clock_share(before, after).items()})
+print(round(module.Load(0, {}, [], module.clock_share(before, after)).gpu_mhz()))
+PY
+)"
+check "trans_stat gives the time at each clock" grep -qx "{307200000: 600, 768000000: 400}" <<< "${share}"
+check "...and the share of a window" grep -qx "{307200000: 75, 768000000: 25}" <<< "${share}"
+check "...and the clock averaged over it" grep -qx '422' <<< "${share}"
 check "a capture ends with tracing off" test "$(cat "${trace}/sys/kernel/tracing/tracing_on")" = 0
 check "...with the events switched off again" test "$(cat "${trace}/sys/kernel/tracing/events/dma_fence/enable")" = 0
 check "...writes the file" test -f "${tmp}/out.txt"

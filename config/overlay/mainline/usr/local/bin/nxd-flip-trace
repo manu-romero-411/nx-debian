@@ -45,6 +45,7 @@ from pathlib import Path
 ROOT = os.environ.get("NXD_TRACE_ROOT", "")
 TRACEFS = Path(f"{ROOT}/sys/kernel/tracing")
 PROC = Path(f"{ROOT}/proc")
+DEVFREQ_GLOB = "sys/class/devfreq/*.gpu"
 
 EVENT_GROUPS = ("dma_fence", "drm", "gpu_scheduler")
 # The calls --functions follows, when the kernel has them to trace.
@@ -226,8 +227,42 @@ def sample_cpu() -> dict[str, int]:
     return ticks
 
 
+def gpu_devfreq() -> Path | None:
+    """The GPU's devfreq directory (nouveau's), if there is one."""
+    found = sorted(Path(ROOT or "/").glob(DEVFREQ_GLOB))
+    return found[0] if found else None
+
+
+def parse_trans_stat(text: str) -> dict[int, int]:
+    """The time (ms) a devfreq device spent at each frequency (Hz), from trans_stat."""
+    times = {}
+    for line in text.splitlines():
+        match = re.match(r"^[* ]\s*(\d+):((?:\s+\d+)+)\s*$", line)
+        if match:
+            times[int(match[1])] = int(match[2].split()[-1])
+    return times
+
+
+def gpu_times() -> dict[int, int]:
+    """The time (ms) the GPU has spent at each clock so far."""
+    path = gpu_devfreq()
+    try:
+        return parse_trans_stat((path / "trans_stat").read_text()) if path else {}
+    except OSError:
+        return {}
+
+
+def clock_share(before: dict[int, int], after: dict[int, int]) -> dict[int, float]:
+    """The part (%) of the time between two `gpu_times` spent at each clock."""
+    spent = {freq: after[freq] - before.get(freq, 0) for freq in after}
+    total = sum(max(ms, 0) for ms in spent.values())
+    if total <= 0:
+        return {}
+    return {freq: 100 * ms / total for freq, ms in sorted(spent.items()) if ms > 0}
+
+
 def clocks() -> list[str]:
-    """The CPU clock and, if debugfs shows them, the GPU and memory ones."""
+    """The CPU, GPU and memory clocks now, where the kernel shows them."""
     found = []
     cpufreq = Path(f"{ROOT}/sys/devices/system/cpu/cpu0/cpufreq")
     try:
@@ -236,20 +271,29 @@ def clocks() -> list[str]:
         found.append(f"cpu0 {mhz:.0f} MHz ({governor})")
     except (OSError, ValueError):
         pass
-    seen = set()
+    gpu = gpu_devfreq()
+    if gpu:
+        try:
+            now = int((gpu / "cur_freq").read_text()) / 1e6
+            found.append(f"gpu {now:.0f} MHz ({(gpu / 'governor').read_text().strip()}, "
+                         f"{int((gpu / 'min_freq').read_text()) / 1e6:.0f}-"
+                         f"{int((gpu / 'max_freq').read_text()) / 1e6:.0f} MHz allowed)")
+        except (OSError, ValueError):
+            pass
     try:
-        for path in sorted(Path(f"{ROOT}/sys/kernel/debug/clk").rglob("clk_rate")):
-            name = path.parent.name
-            if name not in seen and re.search(r"gpu|gm20b|emc", name):
-                seen.add(name)
-                found.append(f"{name} {int(path.read_text()) / 1e6:.0f} MHz")
+        emc = Path(f"{ROOT}/sys/kernel/debug/clk/emc/clk_rate")
+        rate = int(emc.read_text(encoding="utf-8")) / 1e6
+        found.append(f"emc {rate:.0f} MHz")
     except (OSError, ValueError):
         pass
-    return found[:8]
+    return found
 
 
-def print_load(cpu: dict[str, float], shown: list[str]) -> None:
-    """Prints the CPU use of the session's programs and the clocks."""
+def print_load(cpu: dict[str, float], shown: list[str], share: dict[int, float]) -> None:
+    """Prints the CPU use of the session's programs, the clocks and the GPU's."""
+    if share:
+        spent = ", ".join(f"{freq / 1e6:.0f} MHz {pct:.0f}%" for freq, pct in share.items())
+        print(f"GPU clock during the capture: {spent}")
     if cpu:
         uses = ", ".join(f"{name} {use:.0f}%" for name, use in sorted(cpu.items()))
         print(f"CPU (of one core): {uses}")
@@ -338,43 +382,57 @@ def record(seconds: float, functions: bool) -> str | None:
     return text
 
 
-def measure(seconds: float, output: str,
-            functions: bool) -> tuple[int, dict[str, float], list[str]]:
-    """Records into `output` and analyses it; (status, CPU use by program, clocks)."""
+@dataclasses.dataclass
+class Load:
+    """What a capture found beside the trace itself."""
+
+    status: int = 1
+    cpu: dict[str, float] = dataclasses.field(default_factory=dict)
+    clocks: list[str] = dataclasses.field(default_factory=list)
+    gpu_share: dict[int, float] = dataclasses.field(default_factory=dict)
+
+    def gpu_mhz(self) -> float:
+        """The GPU's clock, averaged over the capture (0 if unknown)."""
+        return sum(freq / 1e6 * pct / 100 for freq, pct in self.gpu_share.items())
+
+
+def measure(seconds: float, output: str, functions: bool) -> Load:
+    """Records into `output` and analyses it."""
     if not (TRACEFS / "events" / "enable").exists() and not ROOT:
         subprocess.run(["mount", "-t", "tracefs", "nodev", str(TRACEFS)], check=False)
     if not (TRACEFS / "events" / "enable").exists():
         print("no tracefs: the kernel needs CONFIG_FTRACE", file=sys.stderr)
-        return 1, {}, []
-    before, started = sample_cpu(), time.monotonic()
+        return Load()
+    before, before_gpu, started = sample_cpu(), gpu_times(), time.monotonic()
     text = record(seconds, functions)
     if text is None:
-        return 1, {}, []
+        return Load()
     elapsed = max(time.monotonic() - started, 1e-6)
-    after = sample_cpu()
+    after, share = sample_cpu(), clock_share(before_gpu, gpu_times())
     Path(output).write_text(text, encoding="utf-8")
     cpu = {name: (ticks - before[name]) / CLK_TCK / elapsed * 100
            for name, ticks in after.items() if name in before}
     status = analyse(output, "labwc")
-    shown = clocks()
-    print_load(cpu, shown)
-    return status, cpu, shown
+    load = Load(status, cpu, clocks(), share)
+    print_load(load.cpu, load.clocks, load.gpu_share)
+    return load
 
 
 def capture(seconds: float, output: str, functions: bool = False) -> int:
     """Records the tracepoints for `seconds` into `output`, and analyses them."""
-    return measure(seconds, output, functions)[0]
+    return measure(seconds, output, functions).status
 
 
-def summary_row(name: str, result: Pace, cpu: dict[str, float]) -> str:
+def summary_row(name: str, result: Pace, load: Load) -> str:
     """One line of the table of `probe`."""
     others = {task: stats for task, stats in result.tasks.items() if task != "labwc"}
     client = max(others, key=lambda task: others[task][0] * others[task][1], default="")
     client_ms = f"{others[client][1]:.1f}" if client else "-"
     labwc_ms = f"{result.tasks['labwc'][1]:.1f}" if "labwc" in result.tasks else "-"
+    gpu_mhz = f"{load.gpu_mhz():.0f}" if load.gpu_share else "-"
     return (f"{name:<9}{result.fps:>8.1f}{result.gap_median:>9.1f}{result.gap_p95:>9.1f}"
-            f"{result.busy:>6.0f}%{client_ms:>9}{labwc_ms:>9}{cpu.get('es', 0):>7.0f}%"
-            f"{cpu.get('labwc', 0):>7.0f}%  {client}")
+            f"{result.busy:>6.0f}%{gpu_mhz:>6}{client_ms:>9}{labwc_ms:>9}"
+            f"{load.cpu.get('es', 0):>7.0f}%{load.cpu.get('labwc', 0):>7.0f}%  {client}")
 
 
 def probe(names: list[str], seconds: float, delay: int, prefix: str) -> int:
@@ -387,13 +445,15 @@ def probe(names: list[str], seconds: float, delay: int, prefix: str) -> int:
             print(f"   capturing in {left} s ", end="\r", flush=True)
             time.sleep(1)
         output = f"{prefix}-{name}.txt"
-        _, cpu, shown = measure(seconds, output, False)
+        load = measure(seconds, output, False)
+        shown = load.clocks
         if not Path(output).exists():
             return 1
-        rows.append(summary_row(name, pace(parse(output)), cpu))
-    table = ["", f"{'scenario':<9}{'flips/s':>8}{'gap p50':>9}{'gap p95':>9}{'GPU':>7}"
+        rows.append(summary_row(name, pace(parse(output)), load))
+    table = ["", f"{'scenario':<9}{'flips/s':>8}{'gap p50':>9}{'gap p95':>9}{'GPU':>7}{'GPU':>6}"
              f"{'client':>9}{'labwc':>9}{'CPU es':>8}{'labwc':>8}  client program",
-             f"{'':<9}{'':>8}{'(ms)':>9}{'(ms)':>9}{'busy':>7}{'GPU ms':>9}{'GPU ms':>9}", *rows]
+             f"{'':<9}{'':>8}{'(ms)':>9}{'(ms)':>9}{'busy':>7}{'MHz':>6}{'GPU ms':>9}"
+             f"{'GPU ms':>9}", *rows]
     if shown:
         table.append("clocks at the end: " + "; ".join(shown))
     print("\n".join(table))

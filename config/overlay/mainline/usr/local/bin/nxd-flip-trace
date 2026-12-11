@@ -8,10 +8,14 @@
       run Wayland and Vulkan clients as the session does:
       eval "$(nxd-flip-trace env)"
 
-  nxd-flip-trace capture [SECONDS] [-o FILE]        (as root)
+  nxd-flip-trace capture [SECONDS] [-o FILE] [--functions]        (as root)
       Records the dma_fence, drm (vblank) and gpu_scheduler tracepoints for
       SECONDS (4 by default) into FILE (/tmp/trace.txt), then analyses it.
-      Needs a kernel with tracing (CONFIG_FTRACE) and tracefs.
+      --functions also traces the calls to the functions that decide whether
+      a page flip waits for the GPU (the atomic ioctl, the plane's fence from
+      the buffer's reservation, the sync file imports and exports), to see
+      in which order they happen. Needs a kernel with tracing (CONFIG_FTRACE
+      and CONFIG_FUNCTION_TRACER) and tracefs.
 
   nxd-flip-trace flips FILE [--compositor NAME]
       Analyses a capture: for every page flip, whether the GPU job of the
@@ -37,6 +41,11 @@ TRACEFS = Path(f"{ROOT}/sys/kernel/tracing")
 PROC = Path(f"{ROOT}/proc")
 
 EVENT_GROUPS = ("dma_fence", "drm", "gpu_scheduler")
+# The calls --functions follows, when the kernel has them to trace.
+FUNCTIONS = ("drm_mode_atomic_ioctl", "tegra_plane_prepare_fb",
+             "drm_gem_plane_helper_prepare_fb", "drm_atomic_helper_wait_for_fences",
+             "dma_resv_get_singleton", "dma_resv_add_fence", "dma_buf_ioctl",
+             "nouveau_exec_ioctl_exec")
 BUFFER_KB = 32768
 # One refresh of the panel (60 Hz), to turn a delay into a position on screen.
 FRAME_MS = 1000 / 60
@@ -146,7 +155,13 @@ def analyse(path: str, compositor: str) -> int:
     return 0
 
 
-def capture(seconds: float, output: str) -> int:
+def select_functions() -> list[str]:
+    """The functions of FUNCTIONS this kernel can trace."""
+    available = set((TRACEFS / "available_filter_functions").read_text().split())
+    return [name for name in FUNCTIONS if name in available]
+
+
+def capture(seconds: float, output: str, functions: bool = False) -> int:
     """Records the tracepoints for `seconds` into `output`, and analyses them."""
     if not (TRACEFS / "events" / "enable").exists() and not ROOT:
         subprocess.run(["mount", "-t", "tracefs", "nodev", str(TRACEFS)], check=False)
@@ -162,6 +177,11 @@ def capture(seconds: float, output: str) -> int:
         for group in EVENT_GROUPS:
             if (TRACEFS / "events" / group).is_dir():
                 (TRACEFS / "events" / group / "enable").write_text("1")
+        if functions:
+            names = select_functions()
+            print("tracing the calls of: " + (" ".join(names) or "nothing"))
+            (TRACEFS / "set_ftrace_filter").write_text("\n".join(names) + "\n")
+            (TRACEFS / "current_tracer").write_text("function")
         (TRACEFS / "tracing_on").write_text("1")
         time.sleep(seconds)
     except PermissionError:
@@ -170,11 +190,15 @@ def capture(seconds: float, output: str) -> int:
     finally:
         if (TRACEFS / "tracing_on").exists():
             (TRACEFS / "tracing_on").write_text("0")
+        if functions and (TRACEFS / "current_tracer").exists():
+            (TRACEFS / "current_tracer").write_text("nop")
     Path(output).write_text((TRACEFS / "trace").read_text(), encoding="utf-8")
     (TRACEFS / "events" / "enable").write_text("0")
     for group in EVENT_GROUPS:
         if (TRACEFS / "events" / group).is_dir():
             (TRACEFS / "events" / group / "enable").write_text("0")
+    if functions:
+        (TRACEFS / "set_ftrace_filter").write_text("")
     return analyse(output, "labwc")
 
 
@@ -187,6 +211,8 @@ def main() -> int:
     cap = commands.add_parser("capture", help="record the tracepoints, then analyse them")
     cap.add_argument("seconds", nargs="?", type=float, default=4.0)
     cap.add_argument("-o", "--output", default="/tmp/trace.txt")
+    cap.add_argument("--functions", action="store_true",
+                     help="also trace the calls that decide whether a flip waits")
     flips = commands.add_parser("flips", help="analyse a capture")
     flips.add_argument("file")
     flips.add_argument("--compositor", default="labwc")
@@ -199,7 +225,7 @@ def main() -> int:
         print("\n".join(lines))
         return 0
     if args.command == "capture":
-        return capture(args.seconds, args.output)
+        return capture(args.seconds, args.output, args.functions)
     return analyse(args.file, args.compositor)
 
 

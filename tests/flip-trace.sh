@@ -66,6 +66,13 @@ check "a capture ends with tracing off" test "$(cat "${trace}/sys/kernel/tracing
 check "...with the events switched off again" test "$(cat "${trace}/sys/kernel/tracing/events/dma_fence/enable")" = 0
 check "...writes the file" test -f "${tmp}/out.txt"
 check "...and says there was nothing to analyse" test "${status}" -eq 1
+# ...and one that also follows the functions
+printf '%s\n' drm_mode_atomic_ioctl dma_buf_ioctl not_a_function > "${trace}/sys/kernel/tracing/available_filter_functions"
+touch "${trace}/sys/kernel/tracing/"{set_ftrace_filter,current_tracer}
+fn_out="$(NXD_TRACE_ROOT="${trace}" "${TOOL}" capture 0 --functions -o "${tmp}/fn.txt" 2> /dev/null || true)"
+check "--functions says which calls it follows" grep -q 'tracing the calls of: drm_mode_atomic_ioctl dma_buf_ioctl$' <<< "${fn_out}"
+check "...leaves the tracer at nop" test "$(cat "${trace}/sys/kernel/tracing/current_tracer")" = nop
+check "...and the filter empty" test -z "$(cat "${trace}/sys/kernel/tracing/set_ftrace_filter")"
 check "without tracefs it fails" \
     bash -c "! NXD_TRACE_ROOT='${tmp}/none' '${TOOL}' capture 0 > /dev/null 2>&1"
 

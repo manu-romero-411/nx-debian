@@ -1,10 +1,18 @@
-From 2ec1421724ec3518ae493de7a3a5d73bd3478a06 Mon Sep 17 00:00:00 2001
+From c89aaddd4d6b78220d3eb1afaf9c04f3ed9b9db3 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Manuel=20Jes=C3=BAs=20Romero=20Mateos?=
  <manu4.2012@gmail.com>
 Date: Fri, 11 Dec 2026 17:12:26 +0100
 Subject: [PATCH] irqchip/tegra: keep the COP IRQ on across a Tegra210 suspend
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
-Tegra210 enters SC7 with a firmware that runs on the COP and needs its IRQ to finish the entry. tegra_ictlr_suspend() disabled the COP interrupts of every controller; leave them enabled on Tegra210, as the SC7 series of 2019 did.
+Tegra210 enters SC7 with a firmware that runs on the COP and needs
+its IRQ to finish the entry. tegra_ictlr_suspend() disabled the COP
+interrupts of every controller; leave them enabled on Tegra210, as
+the SC7 series of 2019 did.
+
+Signed-off-by: Manuel Jesús Romero Mateos <manu4.2012@gmail.com>
 ---
  drivers/irqchip/irq-tegra.c | 13 +++++++++++--
  1 file changed, 11 insertions(+), 2 deletions(-)

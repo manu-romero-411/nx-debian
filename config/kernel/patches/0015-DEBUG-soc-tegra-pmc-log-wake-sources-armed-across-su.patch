@@ -1,0 +1,35 @@
+From 4d1b71bf8cbc85ed9cb645fbb2de21df9de72880 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Manuel=20Jes=C3=BAs=20Romero=20Mateos?=
+ <manu4.2012@gmail.com>
+Date: Sat, 12 Dec 2026 00:31:47 +0100
+Subject: [PATCH] DEBUG: soc/tegra: pmc: log wake sources armed across suspend
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Not for upstream. Print the hwirq and the on/off state in
+tegra210_pmc_irq_set_wake() to see which wake sources the kernel
+arms before a Tegra210 suspend.
+
+Signed-off-by: Manuel Jesús Romero Mateos <manu4.2012@gmail.com>
+---
+ drivers/soc/tegra/pmc.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/soc/tegra/pmc.c b/drivers/soc/tegra/pmc.c
+index c0b6e762fc5e..b663c42af8c0 100644
+--- a/drivers/soc/tegra/pmc.c
++++ b/drivers/soc/tegra/pmc.c
+@@ -2878,6 +2878,9 @@ static int tegra210_pmc_irq_set_wake(struct irq_data *data, unsigned int on)
+ 	offset = data->hwirq / 32;
+ 	bit = data->hwirq % 32;
+ 
++	/* DEBUG: wake sources armed or disarmed across suspend */
++	pr_info("tegra-pmc: wake hwirq %lu %s\n", data->hwirq, on ? "on" : "off");
++
+ 	/* clear wake status */
+ 	tegra_pmc_writel(pmc, 0, PMC_SW_WAKE_STATUS);
+ 	tegra_pmc_writel(pmc, 0, PMC_SW_WAKE2_STATUS);
+-- 
+2.56.1
+

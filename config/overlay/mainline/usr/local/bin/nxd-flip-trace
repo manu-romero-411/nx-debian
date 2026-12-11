@@ -17,6 +17,12 @@
       in which order they happen. Needs a kernel with tracing (CONFIG_FTRACE
       and CONFIG_FUNCTION_TRACER) and tracefs.
 
+  nxd-flip-trace probe [SCENARIO...] [--seconds N] [--delay N] [-o PREFIX]  (as root)
+      Frame rate and GPU load in what EmulationStation really does: for each
+      SCENARIO (idle, scroll, carousel, game; the first three by default) it
+      asks you to do that on the console, counts down, captures and analyses,
+      then prints one table of all of them (and saves it in PREFIX-summary.txt).
+
   nxd-flip-trace flips FILE [--compositor NAME]
       Analyses a capture: for every page flip, whether the GPU job of the
       compositor that drew the frame had finished when the display started
@@ -49,6 +55,17 @@ FUNCTIONS = ("drm_mode_atomic_ioctl", "tegra_plane_prepare_fb",
 BUFFER_KB = 32768
 # One refresh of the panel (60 Hz), to turn a delay into a position on screen.
 FRAME_MS = 1000 / 60
+CLK_TCK = os.sysconf("SC_CLK_TCK")
+
+# What `probe` asks you to do, one capture each.
+SCENARIOS = {
+    "idle": "leave EmulationStation alone on its main screen",
+    "scroll": "hold the d-pad down in a game list, so that it scrolls fast",
+    "carousel": "go left and right between the systems",
+    "game": "launch a game and play it",
+}
+# The processes whose CPU time is measured, by the name of their program.
+PROCESS_LABELS = {"emulationstation": "es", "retrostation": "es", "labwc": "labwc"}
 
 # What the session's graphics clients need from their environment.
 ENV_PREFIXES = ("WAYLAND_", "XDG_RUNTIME_DIR", "DBUS_SESSION", "DRI_", "NVK_", "VK_",
@@ -121,6 +138,125 @@ def collect_jobs(events: list[tuple[float, str, str, str]]) -> dict[str, Job]:
     return jobs
 
 
+@dataclasses.dataclass
+class Pace:
+    """How fast the display is fed, and how busy the GPU is."""
+
+    fps: float = 0.0
+    gap_median: float = 0.0
+    gap_p95: float = 0.0
+    busy: float = 0.0
+    # by program: jobs, GPU ms (median), GPU ms (95th percentile)
+    tasks: dict[str, tuple[int, float, float]] = dataclasses.field(default_factory=dict)
+
+
+def percentile(values: list[float], pct: float) -> float:
+    """The `pct`th percentile (nearest rank) of a list that is not empty."""
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(len(ordered) * pct / 100))]
+
+
+def merge_busy(spans: list[tuple[float, float]]) -> float:
+    """The time covered by (begin, end) spans, the overlaps counted once."""
+    total = 0.0
+    last_end: float | None = None
+    for begin, end in sorted(spans):
+        if last_end is None or begin > last_end:
+            total += end - begin
+            last_end = end
+        elif end > last_end:
+            total += end - last_end
+            last_end = end
+    return total
+
+
+def pace(events: list[tuple[float, str, str, str]]) -> Pace:
+    """The frame rate of the flips and the load of the GPU jobs in a trace."""
+    result = Pace()
+    if not events:
+        return result
+    flips = [when for when, event, _, _ in events if event == "drm_vblank_event_delivered"]
+    if len(flips) > 1:
+        gaps = [(after - before) * 1000 for before, after in zip(flips, flips[1:])]
+        result.fps = (len(flips) - 1) / (flips[-1] - flips[0])
+        result.gap_median = statistics.median(gaps)
+        result.gap_p95 = percentile(gaps, 95)
+    jobs = [job for job in collect_jobs(events).values()
+            if None not in (job.queue, job.run, job.done)]
+    span = events[-1][0] - events[0][0]
+    if jobs and span > 0:
+        result.busy = 100 * merge_busy([(job.run, job.done) for job in jobs]) / span
+    times: dict[str, list[float]] = {}
+    for job in jobs:
+        times.setdefault(job.task.split(":")[0], []).append((job.done - job.run) * 1000)
+    result.tasks = {name: (len(ms), statistics.median(ms), percentile(ms, 95))
+                    for name, ms in times.items()}
+    return result
+
+
+def print_pace(result: Pace) -> None:
+    """Prints what `pace` found."""
+    if result.fps:
+        print(f"{result.fps:.1f} flips/s; {result.gap_median:.1f} ms between flips (median), "
+              f"{result.gap_p95:.1f} ms (95th percentile)")
+    if not result.tasks:
+        return
+    verdict = ("the GPU is the limit" if result.busy >= 85
+               else "the GPU idles: something else sets the pace (CPU, a fence, the vblank)")
+    print(f"GPU busy {result.busy:.0f}% of the time ({verdict})")
+    for name, (count, median, p95) in sorted(
+            result.tasks.items(), key=lambda item: -item[1][0] * item[1][1]):
+        print(f"  {name}: {count} jobs, {median:.1f} ms of GPU (median), "
+              f"{p95:.1f} ms (95th percentile)")
+
+
+def sample_cpu() -> dict[str, int]:
+    """CPU ticks (user + system) of the session's programs, by label."""
+    ticks: dict[str, int] = {}
+    for entry in sorted(PROC.glob("[0-9]*")):
+        try:
+            argv = (entry / "cmdline").read_bytes().split(b"\0")
+            label = PROCESS_LABELS.get(os.path.basename(argv[0].decode(errors="replace")))
+            if label is None:
+                continue
+            fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()
+            ticks[label] = ticks.get(label, 0) + int(fields[11]) + int(fields[12])
+        except (OSError, IndexError, ValueError):
+            continue
+    return ticks
+
+
+def clocks() -> list[str]:
+    """The CPU clock and, if debugfs shows them, the GPU and memory ones."""
+    found = []
+    cpufreq = Path(f"{ROOT}/sys/devices/system/cpu/cpu0/cpufreq")
+    try:
+        mhz = int((cpufreq / "scaling_cur_freq").read_text()) / 1000
+        governor = (cpufreq / "scaling_governor").read_text().strip()
+        found.append(f"cpu0 {mhz:.0f} MHz ({governor})")
+    except (OSError, ValueError):
+        pass
+    seen = set()
+    try:
+        for path in sorted(Path(f"{ROOT}/sys/kernel/debug/clk").rglob("clk_rate")):
+            name = path.parent.name
+            if name not in seen and re.search(r"gpu|gm20b|emc", name):
+                seen.add(name)
+                found.append(f"{name} {int(path.read_text()) / 1e6:.0f} MHz")
+    except (OSError, ValueError):
+        pass
+    return found[:8]
+
+
+def print_load(cpu: dict[str, float], shown: list[str]) -> None:
+    """Prints the CPU use of the session's programs and the clocks."""
+    if cpu:
+        uses = ", ".join(f"{name} {use:.0f}%" for name, use in sorted(cpu.items()))
+        print(f"CPU (of one core): {uses}")
+    if shown:
+        print("clocks: " + "; ".join(shown))
+
+
 def analyse(path: str, compositor: str) -> int:
     """Prints how many page flips were applied before their GPU job ended."""
     events = parse(path)
@@ -135,6 +271,7 @@ def analyse(path: str, compositor: str) -> int:
     span = events[-1][0] - events[0][0]
     print(f"{len(events)} events in {span:.1f} s; {len(flips)} flips delivered; "
           f"{len(jobs)} jobs of {compositor}; {waits} fence waits")
+    print_pace(pace(events))
     late = []
     for flip in flips:
         queued = [job for job in jobs if (job.queue or 0) < flip]
@@ -161,13 +298,9 @@ def select_functions() -> list[str]:
     return [name for name in FUNCTIONS if name in available]
 
 
-def capture(seconds: float, output: str, functions: bool = False) -> int:
-    """Records the tracepoints for `seconds` into `output`, and analyses them."""
-    if not (TRACEFS / "events" / "enable").exists() and not ROOT:
-        subprocess.run(["mount", "-t", "tracefs", "nodev", str(TRACEFS)], check=False)
-    if not (TRACEFS / "events" / "enable").exists():
-        print("no tracefs: the kernel needs CONFIG_FTRACE", file=sys.stderr)
-        return 1
+def record(seconds: float, functions: bool) -> str | None:
+    """Records the tracepoints for `seconds`; the trace, or None if not allowed."""
+    text = ""
     try:
         (TRACEFS / "tracing_on").write_text("0")
         (TRACEFS / "trace").write_text("")
@@ -186,23 +319,86 @@ def capture(seconds: float, output: str, functions: bool = False) -> int:
         time.sleep(seconds)
     except PermissionError:
         print("the tracepoints can only be switched by root", file=sys.stderr)
-        return 1
+        return None
     finally:
         if (TRACEFS / "tracing_on").exists():
             (TRACEFS / "tracing_on").write_text("0")
         # Read before leaving the function tracer: changing the tracer
         # empties the buffer.
-        text = (TRACEFS / "trace").read_text() if (TRACEFS / "trace").exists() else ""
+        if (TRACEFS / "trace").exists():
+            text = (TRACEFS / "trace").read_text()
         if functions and (TRACEFS / "current_tracer").exists():
             (TRACEFS / "current_tracer").write_text("nop")
-    Path(output).write_text(text, encoding="utf-8")
     (TRACEFS / "events" / "enable").write_text("0")
     for group in EVENT_GROUPS:
         if (TRACEFS / "events" / group).is_dir():
             (TRACEFS / "events" / group / "enable").write_text("0")
     if functions:
         (TRACEFS / "set_ftrace_filter").write_text("")
-    return analyse(output, "labwc")
+    return text
+
+
+def measure(seconds: float, output: str,
+            functions: bool) -> tuple[int, dict[str, float], list[str]]:
+    """Records into `output` and analyses it; (status, CPU use by program, clocks)."""
+    if not (TRACEFS / "events" / "enable").exists() and not ROOT:
+        subprocess.run(["mount", "-t", "tracefs", "nodev", str(TRACEFS)], check=False)
+    if not (TRACEFS / "events" / "enable").exists():
+        print("no tracefs: the kernel needs CONFIG_FTRACE", file=sys.stderr)
+        return 1, {}, []
+    before, started = sample_cpu(), time.monotonic()
+    text = record(seconds, functions)
+    if text is None:
+        return 1, {}, []
+    elapsed = max(time.monotonic() - started, 1e-6)
+    after = sample_cpu()
+    Path(output).write_text(text, encoding="utf-8")
+    cpu = {name: (ticks - before[name]) / CLK_TCK / elapsed * 100
+           for name, ticks in after.items() if name in before}
+    status = analyse(output, "labwc")
+    shown = clocks()
+    print_load(cpu, shown)
+    return status, cpu, shown
+
+
+def capture(seconds: float, output: str, functions: bool = False) -> int:
+    """Records the tracepoints for `seconds` into `output`, and analyses them."""
+    return measure(seconds, output, functions)[0]
+
+
+def summary_row(name: str, result: Pace, cpu: dict[str, float]) -> str:
+    """One line of the table of `probe`."""
+    others = {task: stats for task, stats in result.tasks.items() if task != "labwc"}
+    client = max(others, key=lambda task: others[task][0] * others[task][1], default="")
+    client_ms = f"{others[client][1]:.1f}" if client else "-"
+    labwc_ms = f"{result.tasks['labwc'][1]:.1f}" if "labwc" in result.tasks else "-"
+    return (f"{name:<9}{result.fps:>8.1f}{result.gap_median:>9.1f}{result.gap_p95:>9.1f}"
+            f"{result.busy:>6.0f}%{client_ms:>9}{labwc_ms:>9}{cpu.get('es', 0):>7.0f}%"
+            f"{cpu.get('labwc', 0):>7.0f}%  {client}")
+
+
+def probe(names: list[str], seconds: float, delay: int, prefix: str) -> int:
+    """One capture per scenario, and a table of them."""
+    rows = []
+    shown: list[str] = []
+    for name in names:
+        print(f"\n== {name}: {SCENARIOS[name]}")
+        for left in range(delay, 0, -1):
+            print(f"   capturing in {left} s ", end="\r", flush=True)
+            time.sleep(1)
+        output = f"{prefix}-{name}.txt"
+        _, cpu, shown = measure(seconds, output, False)
+        if not Path(output).exists():
+            return 1
+        rows.append(summary_row(name, pace(parse(output)), cpu))
+    table = ["", f"{'scenario':<9}{'flips/s':>8}{'gap p50':>9}{'gap p95':>9}{'GPU':>7}"
+             f"{'client':>9}{'labwc':>9}{'CPU es':>8}{'labwc':>8}  client program",
+             f"{'':<9}{'':>8}{'(ms)':>9}{'(ms)':>9}{'busy':>7}{'GPU ms':>9}{'GPU ms':>9}", *rows]
+    if shown:
+        table.append("clocks at the end: " + "; ".join(shown))
+    print("\n".join(table))
+    Path(f"{prefix}-summary.txt").write_text("\n".join(table) + "\n", encoding="utf-8")
+    return 0
 
 
 def main() -> int:
@@ -216,6 +412,12 @@ def main() -> int:
     cap.add_argument("-o", "--output", default="/tmp/trace.txt")
     cap.add_argument("--functions", action="store_true",
                      help="also trace the calls that decide whether a flip waits")
+    prob = commands.add_parser("probe", help="capture EmulationStation scenarios, then compare")
+    prob.add_argument("scenarios", nargs="*", metavar="SCENARIO",
+                      help="one or more of: " + ", ".join(SCENARIOS))
+    prob.add_argument("--seconds", type=float, default=6.0)
+    prob.add_argument("--delay", type=int, default=5)
+    prob.add_argument("-o", "--output", default="/tmp/probe")
     flips = commands.add_parser("flips", help="analyse a capture")
     flips.add_argument("file")
     flips.add_argument("--compositor", default="labwc")
@@ -229,6 +431,12 @@ def main() -> int:
         return 0
     if args.command == "capture":
         return capture(args.seconds, args.output, args.functions)
+    if args.command == "probe":
+        unknown = [name for name in args.scenarios if name not in SCENARIOS]
+        if unknown:
+            parser.error(f"unknown scenario {unknown[0]}: use {', '.join(SCENARIOS)}")
+        return probe(args.scenarios or ["idle", "scroll", "carousel"],
+                     args.seconds, args.delay, args.output)
     return analyse(args.file, args.compositor)
 
 

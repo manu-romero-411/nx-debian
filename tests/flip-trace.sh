@@ -36,6 +36,15 @@ check "...and reports the GPU time of the compositor's jobs" \
 check "another compositor's jobs are not matched" \
     bash -c "! '${TOOL}' flips '${FIXTURE}' --compositor sway > /dev/null"
 
+# The pace: a synthetic trace with a flip every 50 ms, a client job of 13 ms
+# and a compositor job of 10 ms for each
+PACE_FIXTURE="${TESTS_DIR}/data/pace-trace.txt"
+pace_out="$("${TOOL}" flips "${PACE_FIXTURE}")"
+check "the pace is the rate of the flips" grep -q '^20.0 flips/s; 50.0 ms between flips (median)' <<< "${pace_out}"
+check "...the GPU time of the client is found" grep -q 'emulation: 5 jobs, 13.0 ms of GPU (median)' <<< "${pace_out}"
+check "...and the compositor's too" grep -q 'labwc: 5 jobs, 10.0 ms of GPU (median)' <<< "${pace_out}"
+check "...a GPU that waits half of the time is not the limit" grep -q 'GPU busy 51% of the time (the GPU idles' <<< "${pace_out}"
+
 # The session's environment, from a fake /proc
 fake="${tmp}/fake"
 mkdir -p "${fake}/proc/123" "${fake}/proc/124"
@@ -51,8 +60,17 @@ check "...and no other process's" bash -c "! grep -q wrong <<< '${env_out}'"
 check "env without that process fails" \
     bash -c "! NXD_TRACE_ROOT='${fake}' '${TOOL}' env --process nothing 2> /dev/null"
 
-# A capture, on a fake tracefs
+# A capture, on a fake tracefs (with the programs' CPU use and the clocks)
 trace="${tmp}/trace"
+mkdir -p "${trace}/proc/200" "${trace}/proc/201" "${trace}/sys/devices/system/cpu/cpu0/cpufreq" \
+    "${trace}/sys/kernel/debug/clk/gpu"
+printf '/usr/bin/labwc\0' > "${trace}/proc/200/cmdline"
+printf '200 (labwc) S 1 1 1 0 -1 0 0 0 0 0 40 10 0 0 20 0 1 0 1 1 1' > "${trace}/proc/200/stat"
+printf '/opt/retrobox/frontend/emulationstation\0' > "${trace}/proc/201/cmdline"
+printf '201 (emulationstatio) S 1 1 1 0 -1 0 0 0 0 0 70 5 0 0 20 0 1 0 1 1 1' > "${trace}/proc/201/stat"
+printf '1785000\n' > "${trace}/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"
+printf 'schedutil\n' > "${trace}/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
+printf '768000000\n' > "${trace}/sys/kernel/debug/clk/gpu/clk_rate"
 mkdir -p "${trace}/sys/kernel/tracing/events/dma_fence" \
     "${trace}/sys/kernel/tracing/events/drm" "${trace}/sys/kernel/tracing/events/gpu_scheduler"
 touch "${trace}/sys/kernel/tracing/"{tracing_on,trace,trace_clock,buffer_size_kb} \
@@ -62,6 +80,9 @@ set +e
 NXD_TRACE_ROOT="${trace}" "${TOOL}" capture 0 -o "${tmp}/out.txt" > /dev/null 2>&1
 status=$?
 set -e
+cap_out="$(NXD_TRACE_ROOT="${trace}" "${TOOL}" capture 0 -o "${tmp}/out2.txt" 2> /dev/null || true)"
+check "a capture says the CPU use of the session's programs" grep -q '^CPU (of one core): es [0-9]*%, labwc [0-9]*%$' <<< "${cap_out}"
+check "...and the clocks" grep -q '^clocks: cpu0 1785 MHz (schedutil); gpu 768 MHz$' <<< "${cap_out}"
 check "a capture ends with tracing off" test "$(cat "${trace}/sys/kernel/tracing/tracing_on")" = 0
 check "...with the events switched off again" test "$(cat "${trace}/sys/kernel/tracing/events/dma_fence/enable")" = 0
 check "...writes the file" test -f "${tmp}/out.txt"
@@ -73,6 +94,13 @@ fn_out="$(NXD_TRACE_ROOT="${trace}" "${TOOL}" capture 0 --functions -o "${tmp}/f
 check "--functions says which calls it follows" grep -q 'tracing the calls of: drm_mode_atomic_ioctl dma_buf_ioctl$' <<< "${fn_out}"
 check "...leaves the tracer at nop" test "$(cat "${trace}/sys/kernel/tracing/current_tracer")" = nop
 check "...and the filter empty" test -z "$(cat "${trace}/sys/kernel/tracing/set_ftrace_filter")"
+# The probe: one capture per scenario, then the table
+probe_out="$(NXD_TRACE_ROOT="${trace}" "${TOOL}" probe idle scroll --seconds 0 --delay 0 -o "${tmp}/p" 2> /dev/null || true)"
+check "probe captures each scenario" test -f "${tmp}/p-idle.txt" -a -f "${tmp}/p-scroll.txt"
+check "...prints a row for each" bash -c "grep -q '^idle ' <<< '${probe_out}' && grep -q '^scroll ' <<< '${probe_out}'"
+check "...and saves the table" grep -q '^scroll ' "${tmp}/p-summary.txt"
+check "a scenario that does not exist is refused" \
+    bash -c "! NXD_TRACE_ROOT='${trace}' '${TOOL}' probe nothing --delay 0 > /dev/null 2>&1"
 check "without tracefs it fails" \
     bash -c "! NXD_TRACE_ROOT='${tmp}/none' '${TOOL}' capture 0 > /dev/null 2>&1"
 

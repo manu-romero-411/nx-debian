@@ -87,6 +87,9 @@ check "nxd-update runs retrobox-update whole on the Retrobox image" \
     grep -q 'RETROBOX_UPDATE_INHIBITED=1 "${RETROBOX_UPDATE}" "${flags\[@\]}"' "${NXD_ROOT}/packages/nxd-common/root/usr/bin/nxd-update"
 check "the overlay may run nxd-update as root" \
     grep -q '<annotate key="org.freedesktop.policykit.exec.path">/usr/bin/nxd-update</annotate>' "${NXD_ROOT}/packages/nxd-common/root/usr/share/polkit-1/actions/org.nxd.update.policy"
+check "EmulationStation comes from retrostation's releases" \
+    grep -qx 'RetroboxProject/retrostation' "${RLIST}"
+check_not "...not from the old repository" grep -q 'retrobox-emulationstation' "${RLIST}"
 check "the retrobox release list names the five components" test "$(grep -c '^RetroboxProject/' "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/releases.d/retrobox.list")" -eq 5
 check "retrobox has a compositor" has_line "${RETROBOX}" picom
 check_not "picom's backend is the session's default (glx)" grep -q '^compositor' "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
@@ -160,6 +163,8 @@ check "retrobox-mainline needs the kernel and Mesa debs" test "$(variant_setting
 check "retrobox-mainline installs its own release list" test "$(variant_setting retrobox-mainline NXD_RELEASE_LIST)" = retrobox-mainline
 RMLIST="${RMPKG}/root/usr/share/nxd/retrobox/retrobox-mainline.list"
 check "its release list has labwc's session" grep -qx 'RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-labwc' "${RMLIST}"
+check "its release list has retrostation" grep -qx 'RetroboxProject/retrostation' "${RMLIST}"
+check_not "...and not retrobox-emulationstation" grep -q 'retrobox-emulationstation' "${RMLIST}"
 check "its release list has the greeter" grep -qx 'RetroboxProject/retrobox-greeter retrobox-greeter' "${RMLIST}"
 check_not "its release list has no Openbox session" grep -q 'retrobox-session-openbox' "${RMLIST}"
 check "retrobox-update reads it" test "$(readlink "${RMPKG}/root/etc/retrobox/releases.d/retrobox.list")" = /usr/share/nxd/retrobox/retrobox-mainline.list

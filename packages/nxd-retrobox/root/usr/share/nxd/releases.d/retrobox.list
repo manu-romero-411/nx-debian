@@ -6,5 +6,5 @@ RetroboxProject/retrobox-core
 # the console's Openbox session and system settings (not its labwc session)
 RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-openbox
 RetroboxProject/retrobox-mangohud
-RetroboxProject/retrobox-emulationstation
+RetroboxProject/retrostation
 RetroboxProject/retrobox-overlay

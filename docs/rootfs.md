@@ -294,7 +294,8 @@ uses the `.deb` files in `D` instead (offline builds, tests), and
 
 `retrobox` installs `retrobox-core`, `retrobox-system-settings` and
 `retrobox-session-openbox` (from retrobox-system-settings' releases: not its
-labwc session), `retrobox-mangohud`, `retrobox-emulationstation` and
+labwc session), `retrobox-mangohud`, `retrostation` (EmulationStation; its package
+provides and replaces `retrobox-emulationstation`) and
 `retrobox-overlay`. lightdm logs the user into the `retrobox-openbox` session
 (`/usr/share/xsessions/retrobox-openbox.desktop`, from
 retrobox-session-openbox), which first runs the steps of

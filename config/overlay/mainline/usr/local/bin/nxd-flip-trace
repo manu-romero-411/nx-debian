@@ -190,9 +190,12 @@ def capture(seconds: float, output: str, functions: bool = False) -> int:
     finally:
         if (TRACEFS / "tracing_on").exists():
             (TRACEFS / "tracing_on").write_text("0")
+        # Read before leaving the function tracer: changing the tracer
+        # empties the buffer.
+        text = (TRACEFS / "trace").read_text() if (TRACEFS / "trace").exists() else ""
         if functions and (TRACEFS / "current_tracer").exists():
             (TRACEFS / "current_tracer").write_text("nop")
-    Path(output).write_text((TRACEFS / "trace").read_text(), encoding="utf-8")
+    Path(output).write_text(text, encoding="utf-8")
     (TRACEFS / "events" / "enable").write_text("0")
     for group in EVENT_GROUPS:
         if (TRACEFS / "events" / group).is_dir():

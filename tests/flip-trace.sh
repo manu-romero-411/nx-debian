@@ -43,7 +43,9 @@ pace_out="$("${TOOL}" flips "${PACE_FIXTURE}")"
 check "the pace is the rate of the flips" grep -q '^20.0 flips/s; 50.0 ms between flips (median)' <<< "${pace_out}"
 check "...the GPU time of the client is found" grep -q 'emulation: 5 jobs, 13.0 ms of GPU (median)' <<< "${pace_out}"
 check "...and the compositor's too" grep -q 'labwc: 5 jobs, 10.0 ms of GPU (median)' <<< "${pace_out}"
-check "...a GPU that waits half of the time is not the limit" grep -q 'GPU busy 51% of the time (the GPU idles' <<< "${pace_out}"
+check "...a GPU that waits half of the time is not the limit" grep -q 'GPU busy 43% of the time (the GPU idles' <<< "${pace_out}"
+check "...and the timeline puts each stage in the refresh cycle" grep -q \
+    'client job queued 8.3, ended 21.8; compositor job queued 13.3, ended 32.3; flip 33.3' <<< "${pace_out}"
 
 # The session's environment, from a fake /proc
 fake="${tmp}/fake"

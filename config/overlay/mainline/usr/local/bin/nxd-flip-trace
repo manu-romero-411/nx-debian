@@ -211,6 +211,46 @@ def print_pace(result: Pace) -> None:
               f"{p95:.1f} ms (95th percentile)")
 
 
+def timeline(events: list[tuple[float, str, str, str]],
+             compositor: str) -> tuple[int, list[float]]:
+    """Where in the refresh cycle each stage of a frame happens.
+
+    For every flip: the last job of the compositor that ended before it, and
+    the client job queued before that one. Times are ms after the vblank that
+    came before the client's job; the medians over all the flips, in the order
+    client queued, client ended, compositor queued, compositor ended, flip.
+    """
+    jobs = [job for job in collect_jobs(events).values()
+            if None not in (job.queue, job.run, job.done)]
+    drawers = sorted((job for job in jobs if job.task.startswith(compositor)),
+                     key=lambda job: job.queue)
+    clients = sorted((job for job in jobs if not job.task.startswith(compositor)),
+                     key=lambda job: job.queue)
+    vblanks = sorted(when for when, event, _, _ in events if event == "drm_vblank_event")
+    rows = []
+    for flip in (when for when, event, _, _ in events if event == "drm_vblank_event_delivered"):
+        drawn = [job for job in drawers if job.done <= flip]
+        fed = [job for job in clients if drawn and job.queue < drawn[-1].queue]
+        before = [when for when in vblanks if fed and when <= fed[-1].queue]
+        if drawn and fed and before:
+            origin = before[-1]
+            rows.append([(when - origin) * 1000 for when in
+                         (fed[-1].queue, fed[-1].done, drawn[-1].queue, drawn[-1].done, flip)])
+    if not rows:
+        return 0, []
+    return len(rows), [statistics.median(column) for column in zip(*rows)]
+
+
+def print_timeline(count: int, medians: list[float]) -> None:
+    """Prints what `timeline` found."""
+    if not count:
+        return
+    queued, ended, drawing, drawn, flip = medians
+    print(f"frame timeline, ms after the vblank before the client's job (median of {count}): "
+          f"client job queued {queued:.1f}, ended {ended:.1f}; compositor job queued "
+          f"{drawing:.1f}, ended {drawn:.1f}; flip {flip:.1f}")
+
+
 def sample_cpu() -> dict[str, int]:
     """CPU ticks (user + system) of the session's programs, by label."""
     ticks: dict[str, int] = {}
@@ -316,6 +356,7 @@ def analyse(path: str, compositor: str) -> int:
     print(f"{len(events)} events in {span:.1f} s; {len(flips)} flips delivered; "
           f"{len(jobs)} jobs of {compositor}; {waits} fence waits")
     print_pace(pace(events))
+    print_timeline(*timeline(events, compositor))
     late = []
     for flip in flips:
         queued = [job for job in jobs if (job.queue or 0) < flip]

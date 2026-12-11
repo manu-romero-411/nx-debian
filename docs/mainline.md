@@ -77,9 +77,12 @@ What differs from the L4T Retrobox image:
 
 `nxd-retrobox-mainline` carries the rest:
 
-- `/etc/retrobox/labwc/environment` and `autostart`: the DRM devices and the
-  GPU of the session (as `nxd-labwc`), and the panel turned before Retrobox
-  draws (`wlr-randr --output DSI-1 --transform 90`);
+- `/etc/retrobox/labwc/environment`: the DRM devices and the GPU of the
+  session (as `nxd-labwc`);
+- `/etc/retrobox/session.d/10-nxd-panel`: a session step that turns the
+  panel, mounted sideways, to landscape at every start
+  (`wlr-randr --output DSI-1 --transform 90`; Retrobox's labwc session runs
+  the steps of that folder, not a `labwc/autostart`);
 - `/etc/retrobox/retrobox.ini.d/60-nxd-mainline.ini`:
   `labwc_start = display-manager` and `labwc_on_quit = poweroff`;
 - `/etc/lightdm/lightdm.conf.d/60-nxd-retrobox-greeter.conf`, and

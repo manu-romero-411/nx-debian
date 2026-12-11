@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run by Retrobox's labwc session at every start (retrobox-session-steps),
+# once the compositor is up: the Switch's panel is mounted sideways (720x1280
+# natively), so the output is turned to landscape. The touch screen follows
+# the output.
+exec wlr-randr --output DSI-1 --transform 90

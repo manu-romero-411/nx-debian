@@ -1,0 +1,70 @@
+From 8b0cbae021cc1b40f07ed7f0b582fe5c7868147a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Manuel=20Jes=C3=BAs=20Romero=20Mateos?=
+ <manu4.2012@gmail.com>
+Date: Sun, 13 Dec 2026 23:50:16 +0100
+Subject: [PATCH] power: supply: max17042: reset stale temperature alert window
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The fuel gauge keeps its alert thresholds in NVRAM, and the temperature
+window can be stale: on a Switch Lite it was 1..22 degC. With the battery
+warmer than that the ALERT line stays asserted, the threaded handler
+clears the status and the chip fires again, about 280 times per second.
+Every interrupt also counts as a wakeup event, so each suspend attempt
+is aborted with "Wakeup pending".
+
+Restore the power-on default window (+127/-128 degC) at probe, before
+the interrupt is armed. Userspace can still set a window through the
+temp_alert_min and temp_alert_max power supply properties.
+
+Signed-off-by: Manuel Jesús Romero Mateos <manu4.2012@gmail.com>
+---
+ drivers/power/supply/max17042_battery.c | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index 8ac1aeef454e..eb842da16ae5 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -41,6 +41,9 @@
+ #define CFG_ALRT_BIT_ENBL	(1 << 2)
+ #define CFG2_DSOCI_BIT_ENBL	(1 << 7)
+ 
++/* TALRT threshold power-on default: max +127 degC, min -128 degC */
++#define TALRT_TH_DEFAULT	0x7f80
++
+ #define VFSOC0_LOCK		0x0000
+ #define VFSOC0_UNLOCK		0x0080
+ #define MODEL_UNLOCK1	0X0059
+@@ -1537,6 +1540,27 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
+ 		 */
+ 		regmap_update_bits(chip->regmap, MAX17042_CONFIG,
+ 				   CFG_ALRT_BIT_ENBL, 0);
++
++		/*
++		 * The temperature alert window lives in the same NVRAM and can
++		 * hold stale limits too. On a Switch Lite it was found
++		 * programmed as 1..22 degC, so the ALERT line stayed asserted
++		 * whenever the battery was warmer than 22 degC: the handler
++		 * cleared the status, the condition was still true and the
++		 * chip fired again, about 280 times per second. Each one also
++		 * counted as a wakeup event, which aborted every suspend with
++		 * "Wakeup pending". Restore the power-on default window;
++		 * userspace can still set one through the temp_alert_min and
++		 * temp_alert_max properties.
++		 */
++		ret = regmap_read(chip->regmap, MAX17042_TALRT_Th, &val);
++		if (!ret && val != TALRT_TH_DEFAULT) {
++			dev_info(dev, "resetting stale temperature alert window %#06x\n",
++				 val);
++			regmap_write(chip->regmap, MAX17042_TALRT_Th,
++				     TALRT_TH_DEFAULT);
++		}
++
+ 		regmap_clear_bits(chip->regmap, MAX17042_STATUS,
+ 				  0xFFFF & ~(STATUS_POR_BIT | STATUS_BST_BIT));
+ 
+-- 
+2.56.1
+

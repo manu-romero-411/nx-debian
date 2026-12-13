@@ -192,15 +192,10 @@ The root filesystem is mounted by label, not by partition number.
 When a user is created and the variant sets `NXD_AUTOLOGIN_SESSION`, the user
 hook writes `/etc/lightdm/lightdm.conf.d/50-nxd-autologin.conf`: lightdm logs
 that user straight into the session. `xfce` starts the XFCE session
-(`xfce4-session`). The two Retrobox variants set it empty: the console starts
-at retrobox-greeter (LightDM's greeter, no password), the same screen as its
+(`xfce4-session`). `retrobox` sets it empty: the console starts at
+retrobox-greeter (LightDM's greeter, no password), the same screen as its
 lock screen, and the session is the one of `/etc/retrobox/greeter.ini`. The
 hook warns when the session file is missing from `/usr/share/xsessions`.
-
-With greetd instead (`mainline`), `NXD_AUTOLOGIN_SESSION` is the command that
-starts the session: the hook writes `/etc/greetd/config.toml`, whose
-`initial_session` starts it as that user at boot, and whose `default_session`
-asks for a login (agreety) after a logout. `nxd-labwc` starts labwc.
 
 The first user is also put in `adm` and `systemd-journal`, to read the logs
 without sudo.
@@ -294,8 +289,7 @@ uses the `.deb` files in `D` instead (offline builds, tests), and
 
 `retrobox` installs `retrobox-core`, `retrobox-system-settings` and
 `retrobox-session-openbox` (from retrobox-system-settings' releases: not its
-labwc session), `retrobox-mangohud`, `retrostation` (EmulationStation; its package
-provides and replaces `retrobox-emulationstation`) and
+labwc session), `retrobox-mangohud`, `retrostation` and
 `retrobox-overlay`. lightdm logs the user into the `retrobox-openbox` session
 (`/usr/share/xsessions/retrobox-openbox.desktop`, from
 retrobox-session-openbox), which first runs the steps of
@@ -392,15 +386,9 @@ another repository, and is applied by the build:
   Openbox session, `nxd-update`...), as packages the image installs and
   `nxd-update` keeps up to date ([packages.md](packages.md));
 - `config/overlay/common/`: the few files that make one image that image
-  (`/etc/hostname`, `/etc/hosts`, `/etc/fstab`), copied in as they are, and
-  `config/overlay/<layer>/` for the variants that still keep files there
-  (the mainline ones);
+  (`/etc/hostname`, `/etc/hosts`, `/etc/fstab`), copied in as they are;
 - `config/hooks/*.sh`: scripts run inside the image for every variant, in name
-  order; `config/hooks/<layer>/*.sh` run after those, for the variant's
-  layers only. A variant's layers are its own name, or the list of its
-  `NXD_LAYERS` (`retrobox-mainline`: `mainline retrobox`): the names under
-  which its overlay, firmware list (`config/firmware/<layer>.list`), hooks and
-  package (`packages/nxd-<layer>`) are looked for;
+  order; `config/hooks/<variant>/*.sh` run after those, for that variant only;
 - `config/packages/*.list`, `config/variants/*.conf`: what is installed, what
   is left out (`NXD_PATH_EXCLUDES`), which units are masked or disabled.
 
@@ -437,14 +425,6 @@ option is ignored. If the screen is still black after that, the logs are
   - **If there is none** (or it does not mount), `/sdcard` stays a folder of the
     root filesystem and the files go there: Retrobox keeps working, but the files
     are not on the card. The journal says so (`journalctl -u nxd-sdcard`).
-  - **Other mounts of the partition.** The options of a FAT mount are the
-    partition's, the ones of its first mount, and the mainline image's
-    initramfs mounts it first (`/.boot`, and `/boot/switchroot`, the folder of
-    the kernel's files) with root's. So `nxd-sdcard` unmounts those, mounts the
-    card in `/sdcard` with the user's options, and mounts `/.boot` and
-    `/boot/switchroot` again as binds of it: one mount, one set of options.
-    The partition is not checked while it is mounted, either. If it cannot be
-    mounted for the user, it is mounted as it was and the journal says so.
   - **Mount options:** `uid`/`gid` of the user, `umask=0022`, `flush` (writes go
     out early: the card is taken out and the console turned off without
     asking), `noatime`, `nosuid`, `nodev`, `quiet`, `utf8` (not `iocharset=utf8`: the L4T
@@ -545,14 +525,18 @@ option is ignored. If the screen is still black after that, the logs are
     `max77620_onoff`, sends `KEY_SLEEP`, logind's suspend key): a tap suspends (standby), holding it 0.65 s opens the
     overlay's power options (`retrobox-overlay --power`: sleep, restart, turn
     off) without waiting for the release; the press that wakes the console up
-    is ignored. With `retrobox-power-manager` running (retrobox-greeter, started
-    by its step `70-retrobox-power-manager`) a tap only suspends: logind tells
-    it, it asks LightDM to lock (the greeter on its own VT), the lock screen owns
-    the screen from then on (it turns it off itself, by `bl_power`), and the
-    suspend follows when it is up. Without it,
-    on a tap the backlight goes off at once (`bl_power`, which
+    is ignored. On a tap the backlight goes off at once (`bl_power`, which
     nxd-common's udev rule `70-nxd-backlight.rules` lets the video group
-    write; X's DPMS does nothing on the Switch). Without the session (or the inhibitor), logind does it
+    write; X's DPMS does nothing on the Switch), with `retrobox-power-manager`
+    running or not: the lock screen of LightDM takes seconds to come up, and a
+    lit screen made the tap seem to do nothing. With `retrobox-power-manager`
+    running (retrobox-greeter, started by its step
+    `70-retrobox-power-manager`) a tap only suspends: logind tells
+    it, it turns the sound off and holds the gamepads, asks LightDM to lock (the
+    greeter on its own VT) behind the dark screen, and the suspend follows when
+    it is up. The lock screen asks logind whether a suspend is under way: until
+    the resume it lights nothing and counts no press, and it never counts this
+    button as one (a tap on it suspends again). Without the session (or the inhibitor), logind does it
     (`etc/systemd/logind.conf.d/10-nxd-power.conf`, with
     `PowerKeyIgnoreInhibited=no` and `SuspendKeyIgnoreInhibited=no` so that
     the inhibitor counts): a tap
@@ -578,9 +562,8 @@ option is ignored. If the screen is still black after that, the logs are
     nxd-audio` says when one never came back); the backlight goes off as soon as a suspend starts and comes back at the
     resume (`/usr/lib/systemd/system-sleep/nxd-backlight`, nxd-common:
     suspending the devices takes about 1.4 s and the display is among the
-    last ones, so the screen stayed lit that long after the tap), unless
-    retrobox-greeter's lock screen is up: then it is what that second and a
-    half shows.
+    last ones, so the screen stayed lit that long after the tap), lock screen
+    up or not: the resume lights it with the lock screen already drawn.
   - The compositor is closed across the suspend and reopened at the resume
     (`/usr/lib/systemd/system-sleep/nxd-picom`, above): left running, the
     screen is black on the resume.

@@ -1,0 +1,89 @@
+From 9f9030c725ddbee5160f065e34a14b334c8093d0 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Manuel=20Jes=C3=BAs=20Romero=20Mateos?=
+ <manu4.2012@gmail.com>
+Date: Sun, 13 Dec 2026 23:14:28 +0100
+Subject: [PATCH] Input: joycon-serdev: pin delayed work timers
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Delayed work queued without a CPU uses a global timer. On an idle
+system the timer migration code can run such a timer hundreds of
+milliseconds late, up to about a second.
+
+The input poller requeues itself every 8 ms and declares the controller
+gone when no report arrived for 500 ms, so a late poll shows up as a
+spurious "Joy-con disconnected" followed by a new handshake, roughly
+every five seconds at idle. The IMU delta check logs the same gaps as
+dropped reports.
+
+Queue the delayed works with queue_delayed_work_on() on the arming CPU
+so their timers are pinned and not subject to migration.
+
+Signed-off-by: Manuel Jesús Romero Mateos <manu4.2012@gmail.com>
+---
+ drivers/input/joystick/joycon-serdev.c | 27 ++++++++++++++++++++------
+ 1 file changed, 21 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/input/joystick/joycon-serdev.c b/drivers/input/joystick/joycon-serdev.c
+index 40e07f76ec18..26849c9596a6 100644
+--- a/drivers/input/joystick/joycon-serdev.c
++++ b/drivers/input/joystick/joycon-serdev.c
+@@ -2139,6 +2139,19 @@ static int joycon_enter_detection(struct joycon_ctlr *ctlr)
+ 	return 0;
+ }
+ 
++/*
++ * Delayed work armed without a CPU uses a global timer. With timer migration
++ * an idle system can run such a timer up to a second late, which is far more
++ * than the 500 ms the input poller tolerates before declaring the controller
++ * gone. Pin the timer to the CPU that arms it instead.
++ */
++static void joycon_queue_delayed_work(struct workqueue_struct *wq,
++				      struct delayed_work *dwork,
++				      unsigned long delay)
++{
++	queue_delayed_work_on(raw_smp_processor_id(), wq, dwork, delay);
++}
++
+ static void joycon_input_poller(struct work_struct *work)
+ {
+ 	struct delayed_work *dwork = container_of(work, struct delayed_work,
+@@ -2174,8 +2187,8 @@ static void joycon_input_poller(struct work_struct *work)
+ 	} else {
+ 		hori_request_input_report(ctlr);
+ 	}
+-	queue_delayed_work(ctlr->input_queue, &ctlr->input_worker,
+-			   msecs_to_jiffies(!ctlr->is_sio ? 15 : 8));
++	joycon_queue_delayed_work(ctlr->input_queue, &ctlr->input_worker,
++				  msecs_to_jiffies(!ctlr->is_sio ? 15 : 8));
+ }
+ 
+ static int joycon_send_rumble_data(struct joycon_ctlr *ctlr)
+@@ -2267,8 +2280,9 @@ static void joycon_rumble_worker(struct work_struct *work)
+ reschedule:
+ 	/* Max 1 rumble command per 5 ms. */
+ 	if (again) {
+-		queue_delayed_work(ctlr->rumble_queue, &ctlr->rumble_worker,
+-				   msecs_to_jiffies(5));
++		joycon_queue_delayed_work(ctlr->rumble_queue,
++					  &ctlr->rumble_worker,
++					  msecs_to_jiffies(5));
+ 	}
+ }
+ 
+@@ -3377,8 +3391,9 @@ static void joycon_detection_poller(struct work_struct *work)
+ 		return;
+ 	}
+ 
+-	queue_delayed_work(ctlr->detection_queue, &ctlr->detection_worker,
+-			   msecs_to_jiffies(!ctlr->is_sio ? 100 : 500));
++	joycon_queue_delayed_work(ctlr->detection_queue,
++				  &ctlr->detection_worker,
++				  msecs_to_jiffies(!ctlr->is_sio ? 100 : 500));
+ }
+ 
+ static size_t joycon_serdev_receive_buf(struct serdev_device *serdev,
+-- 
+2.56.1
+

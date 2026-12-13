@@ -200,7 +200,7 @@ data = open(sys.argv[1], 'rb').read()
 sys.exit(0 if struct.unpack('>I', data[16:20])[0] == 4 else 1)" "${MLBOOT}/nx-plat.dtimg"
 check "mainline: the ini sets mainline=1" grep -q '^mainline=1' "${tmp}/ml/bootloader/ini/debian.ini"
 MLSCR="$(tail -c +73 "${MLBOOT}/boot.scr")"
-check "mainline: boot.scr defaults to our id" grep -q 'setenv id SWR-DEB' <<< "${MLSCR}"
+check "mainline: boot.scr defaults to our id" grep -q 'setenv id NXDEB' <<< "${MLSCR}"
 check "mainline: boot.scr got the variant's extra argument" grep -q '"selinux=0 net.ifnames=0 "' <<< "${MLSCR}"
 check_not "mainline: boot.scr did not get the L4T flags" grep -q 'SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE' <<< "${MLSCR}"
 

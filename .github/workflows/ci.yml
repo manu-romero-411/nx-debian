@@ -3,7 +3,7 @@ name: CI
 # Linters and tests: no image is built here (build.yml does that).
 on:
   push:
-    branches: [main]
+    branches: [main, mainline]
   pull_request:
   workflow_dispatch:
 

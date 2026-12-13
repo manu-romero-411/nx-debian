@@ -3,7 +3,7 @@ name: Packages
 # nx-debian's own packages (nxd-common, nxd-<variant>; `nxd debs`), the same
 # way as the Retrobox repositories (.github/scripts, copies of theirs):
 #
-# * a push to main publishes the continuous pre-release (tag "continuous", made
+# * a push to main or mainline publishes the continuous pre-release (tag "continuous", made
 #   again on each push): version <last release>.<UTC time>, which installs over
 #   the last release and over the previous build; the consoles get it with
 #   `nxd-update --allow-prereleases`;
@@ -12,7 +12,7 @@ name: Packages
 # * run by hand, it only builds.
 on:
   push:
-    branches: [main]
+    branches: [main, mainline]
   workflow_dispatch:
 
 permissions:

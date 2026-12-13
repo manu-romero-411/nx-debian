@@ -27,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends shellcheck pylint jq python3-evdev
       - name: shellcheck
-        run: shellcheck -x -S style nxd .github/scripts/*.sh scripts/*.sh scripts/lib/*.sh config/hooks/*.sh config/hooks/*/*.sh config/pre-hooks/*.sh packages/*/root/usr/bin/* packages/*/root/usr/sbin/* $(grep -lE '^#!.*/(sh|bash)' packages/*/root/usr/lib/nxd/*) packages/*/DEBIAN/p*inst packages/*/DEBIAN/p*rm packages/*/root/etc/X11/Xsession.d/* packages/*/root/etc/retrobox/session.d/* packages/*/root/etc/retrobox/labwc/autostart tests/*.sh
+        run: shellcheck -x -S style nxd .github/scripts/*.sh scripts/*.sh scripts/lib/*.sh config/hooks/*.sh config/hooks/*/*.sh config/pre-hooks/*.sh packages/*/root/usr/bin/* packages/*/root/usr/sbin/* $(grep -lE '^#!.*/(sh|bash)' packages/*/root/usr/lib/nxd/*) packages/*/DEBIAN/p*inst packages/*/DEBIAN/p*rm packages/*/root/etc/X11/Xsession.d/* packages/*/root/etc/retrobox/session.d/* config/overlay/mainline/etc/xdg/labwc/autostart tests/*.sh
       - name: pylint
         run: pylint scripts/*.py config/overlay/mainline/usr/local/bin/nxd-perf config/overlay/mainline/usr/local/bin/nxd-flip-trace packages/nxd-retrobox/root/usr/share/nxd/retrobox/capture-button packages/nxd-retrobox/root/usr/share/nxd/retrobox/power-button packages/nxd-common/root/usr/lib/nxd/touch-slop
       - name: Lists, variants and dry runs

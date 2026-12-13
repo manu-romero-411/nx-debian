@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Run by labwc when the session starts (a user's ~/.config/labwc/autostart
 # replaces this one).
 

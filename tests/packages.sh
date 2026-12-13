@@ -311,6 +311,42 @@ check "...and in debconf, so that console-setup keeps it" grep -q 'console-setup
 check "nxd-common needs console-setup" grep -q 'console-setup' <<< "$(dpkg-deb -f "${COMMON}" Depends)"
 check "fastfetch is in every image" grep -qx 'fastfetch' "${NXD_ROOT}/config/packages/base.list"
 
+## the interface scale of the Switch's panel
+
+SCALE_STEP="${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/session.d/20-nxd-scale"
+check "the scale is a conffile of nxd-retrobox" \
+    grep -qx '/etc/default/nxd-scale' <<< "$(dpkg-deb --ctrl-tarfile "${RETRO}" | tar -xO ./conffiles)"
+check "the step is in the package, executable" \
+    grep -q '^-rwxr-xr-x.* ./etc/retrobox/session.d/20-nxd-scale$' <<< "$(dpkg-deb -c "${RETRO}")"
+scale_dir="$(mktemp -d "${tmp}/scale.XXXXXX")"
+ES_CFG="${scale_dir}/home/.config/retrobox/frontend/.emulationstation/es_settings.cfg"
+mkdir -p "${scale_dir}/bin" "$(dirname "${ES_CFG}")"
+cp "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg" "${ES_CFG}"
+printf '#!/bin/sh\ncat >> "%s/calls"\n' "${scale_dir}" > "${scale_dir}/bin/xrdb"
+printf '#!/bin/sh\necho "wlr-randr $*" >> "%s/calls"\n' "${scale_dir}" > "${scale_dir}/bin/wlr-randr"
+chmod +x "${scale_dir}/bin/xrdb" "${scale_dir}/bin/wlr-randr"
+run_scale() { # SESSION SCALE: the step with fake xrdb and wlr-randr
+    rm -f "${scale_dir}/calls"
+    echo "NXD_UI_SCALE=$2" > "${scale_dir}/conf"
+    HOME="${scale_dir}/home" XDG_CONFIG_HOME='' PATH="${scale_dir}/bin:${PATH}" \
+        NXD_SCALE_CONF="${scale_dir}/conf" RETROBOX_SESSION="$1" sh "${SCALE_STEP}" 2> /dev/null
+    cat "${scale_dir}/calls" 2> /dev/null || true
+}
+check "Openbox at 150 %: Xft.dpi is 144" grep -qx 'Xft.dpi: 144' <<< "$(run_scale openbox 1.5)"
+check "...and RetroArch's menu is 1.5 times bigger" \
+    grep -q 'name="global.retroarch.menu_scale_factor" value="1.5"' "${ES_CFG}"
+check "...and its on-screen text, 24" grep -q 'name="global.retroarch.video_font_size" value="24.000000"' "${ES_CFG}"
+check "at 125 %: Xft.dpi is 120" grep -qx 'Xft.dpi: 120' <<< "$(run_scale openbox 1.25)"
+check "...the two RetroArch settings are replaced, not added" \
+    test "$(grep -c 'global.retroarch' "${ES_CFG}")" = 2
+check "the other settings of EmulationStation are left alone" grep -q 'name="MenuFontScale" value="1.25"' "${ES_CFG}"
+check "labwc: the panel's output is scaled" \
+    grep -qx 'wlr-randr --output DSI-1 --scale 1.5' <<< "$(run_scale labwc 1.5)"
+check "1 is off: the output is not touched" test -z "$(run_scale labwc 1)"
+run_scale openbox 1 > /dev/null
+check "...Openbox's too" bash -c "! grep -q 'global.retroarch' '${ES_CFG}'"
+check "a value that is not a number is 1" grep -qx 'Xft.dpi: 96' <<< "$(run_scale openbox abc)"
+
 ## the screen goes dark as soon as a suspend starts
 
 BLHOOK="${CPKG}/root/usr/lib/systemd/system-sleep/nxd-backlight"

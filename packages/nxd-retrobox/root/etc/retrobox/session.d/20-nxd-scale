@@ -1,0 +1,57 @@
+#!/bin/sh
+# Run by Retrobox's sessions (retrobox-session-steps) at every start, before the
+# window manager: the size of the interface on the Switch Lite's panel (5.5
+# inches, 1280x720), where it comes out small. NXD_UI_SCALE, in
+# /etc/default/nxd-scale (1 is off, 1.25 and 1.5 are the usual), is applied as
+# the session allows (RETROBOX_SESSION):
+#
+#   openbox  (X11, the L4T images): Xft.dpi in the X resources, 96 times the
+#            scale. Openbox's title bars (their font), the GTK and Qt programs
+#            and xterm (the Megascript's) follow it. RetroArch's menu and its
+#            on-screen text are scaled in global.retroarch.* of EmulationStation's
+#            es_settings.cfg (menu_scale_factor and video_font_size, rewritten
+#            at every start: the file is the user's, but these two are this
+#            step's).
+#   labwc    (Wayland, mainline): the scale of the panel's output, which labwc,
+#            its title bars and the Wayland programs follow.
+set -eu
+
+conf="${NXD_SCALE_CONF:-/etc/default/nxd-scale}"
+NXD_UI_SCALE=1
+# shellcheck source=/dev/null
+[ ! -r "${conf}" ] || . "${conf}"
+
+scale="$(awk -v s="${NXD_UI_SCALE:-1}" '
+    BEGIN { if (s ~ /^[0-9]+(\.[0-9]+)?$/ && s >= 1 && s <= 3) print s + 0; else print "bad" }')"
+if [ "${scale}" = bad ]; then
+    echo "nxd-scale: NXD_UI_SCALE=${NXD_UI_SCALE:-}: a number from 1 to 3 is expected, using 1" >&2
+    scale=1
+fi
+
+# retroarch_settings SCALE: the two settings in es_settings.cfg (none for 1)
+retroarch_settings() {
+    base="${XDG_CONFIG_HOME:-}"
+    case "${base}" in /*) ;; *) base="${HOME}/.config" ;; esac
+    settings="${base}/retrobox/frontend/.emulationstation/es_settings.cfg"
+    [ -w "${settings}" ] || return 0
+    awk -v menu="$1" -v font="$(awk -v s="$1" 'BEGIN { printf "%.6f", 16 * s }')" '
+        /name="global\.retroarch\.(menu_scale_factor|video_font_size)"/ { next }
+        /<\/config>/ && menu != 1 {
+            printf "\t<string name=\"global.retroarch.menu_scale_factor\" value=\"%s\" />\n", menu
+            printf "\t<string name=\"global.retroarch.video_font_size\" value=\"%s\" />\n", font
+        }
+        { print }
+    ' "${settings}" > "${settings}.nxd-scale"
+    mv -- "${settings}.nxd-scale" "${settings}"
+}
+
+case "${RETROBOX_SESSION:-}" in
+openbox)
+    dpi="$(awk -v s="${scale}" 'BEGIN { printf "%d", 96 * s + 0.5 }')"
+    echo "Xft.dpi: ${dpi}" | xrdb -merge
+    retroarch_settings "${scale}"
+    ;;
+labwc)
+    [ "${scale}" = 1 ] || wlr-randr --output "${NXD_PANEL_OUTPUT:-DSI-1}" --scale "${scale}"
+    ;;
+esac

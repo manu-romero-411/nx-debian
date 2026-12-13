@@ -1,0 +1,7 @@
+# The size of the interface on the Switch Lite's panel (5.5 inches, 1280x720),
+# where the default size comes out too small: Openbox's title bars, RetroArch's
+# menu, the Megascript's terminal... (read by /etc/retrobox/session.d/20-nxd-scale
+# at every start of the session).
+#
+# 1 leaves it alone; 1.25 and 1.5 are the usual (125 % and 150 %); from 1 to 3.
+NXD_UI_SCALE=1.5

@@ -368,7 +368,7 @@ class Battery:  # pylint: disable=too-few-public-methods
             "capacity": read_int(f"{self.path}/capacity"),
             "voltage_mv": voltage // 1000,
             # Negative while discharging: the load the battery carries.
-            "discharge_ma": max(0, -current // 1000),
+            "discharge_ma": max(0, -int(current) // 1000),
         }
 
 

@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Manuel=20Jes=C3=BAs=20Romero=20Mateos?=
+ <manu4.2012@gmail.com>
+Date: Wed, 16 Dec 2026 21:08:35 +0000
+Subject: [PATCH] DEBUG: PM: syscore: reset before a chosen resume callback
+
+pmc.sc7_beacon=1 showed that a Switch Lite never reaches the Tegra PMC
+syscore resume callback after SC7, but several syscore callbacks (clocks,
+interrupts) run before it. Add a syscore.beacon parameter that resets
+the SoC just before the Nth resume callback, through a reset the Tegra
+PMC driver provides, to find the last callback that still runs. With 0
+the reset happens before any callback, right after PSCI returns.
+
+Not for upstream; drop once SC7 resume works.
+---
+ drivers/base/syscore.c      | 20 ++++++++++++++++++++
+ drivers/soc/tegra/pmc.c     | 10 ++++++++++
+ include/linux/syscore_ops.h |  3 +++
+ 3 files changed, 33 insertions(+)
+
+diff --git a/drivers/base/syscore.c b/drivers/base/syscore.c
+index 483adb7..51af221 100644
+--- a/drivers/base/syscore.c
++++ b/drivers/base/syscore.c
+@@ -12,6 +12,21 @@
+ #include <trace/events/power.h>
+ 
+ static LIST_HEAD(syscore_list);
++
++/*
++ * DEBUG: reset just before the resume callback with this index (counting
++ * only callbacks that have one, in the order they run), or after the last
++ * one when the index is past the end. -1 disables it. The reset itself is
++ * done by the platform (the Tegra PMC driver provides it).
++ */
++static int beacon = -1;
++module_param(beacon, int, 0644);
++MODULE_PARM_DESC(beacon, "DEBUG: reset before the Nth syscore resume callback");
++
++void __weak tegra_pmc_debug_reset(void)
++{
++}
++
+ static DEFINE_MUTEX(syscore_lock);
+ 
+ /**
+@@ -93,6 +108,7 @@ EXPORT_SYMBOL_GPL(syscore_suspend);
+ void syscore_resume(void)
+ {
+ 	struct syscore *syscore;
++	int index = 0;
+ 
+ 	trace_suspend_resume(TPS("syscore_resume"), 0, true);
+ 	WARN_ONCE(!irqs_disabled(),
+@@ -100,12 +116,16 @@ void syscore_resume(void)
+ 
+ 	list_for_each_entry(syscore, &syscore_list, node)
+ 		if (syscore->ops->resume) {
++			if (index++ == beacon)
++				tegra_pmc_debug_reset();
+ 			pm_pr_dbg("Calling %pS\n", syscore->ops->resume);
+ 			syscore->ops->resume(syscore->data);
+ 			WARN_ONCE(!irqs_disabled(),
+ 				"Interrupts enabled after %pS\n",
+ 				syscore->ops->resume);
+ 		}
++	if (beacon >= index)
++		tegra_pmc_debug_reset();
+ 	trace_suspend_resume(TPS("syscore_resume"), 0, false);
+ }
+ EXPORT_SYMBOL_GPL(syscore_resume);
+diff --git a/drivers/soc/tegra/pmc.c b/drivers/soc/tegra/pmc.c
+index 85d050d..24b6ad2 100644
+--- a/drivers/soc/tegra/pmc.c
++++ b/drivers/soc/tegra/pmc.c
+@@ -4436,6 +4436,16 @@ static void tegra210_pmc_sc7_beacon(struct tegra_pmc *pmc, unsigned int stage)
+ 	tegra_pmc_restart(pmc);
+ }
+ 
++/* DEBUG: called by syscore_resume() at the syscore.beacon checkpoint */
++void tegra_pmc_debug_reset(void)
++{
++	if (!sc7_beacon_pmc)
++		return;
++
++	pr_emerg("tegra-pmc: syscore beacon, resetting\n");
++	tegra_pmc_restart(sc7_beacon_pmc);
++}
++
+ static void tegra210_pmc_syscore_resume(void *data)
+ {
+ 	tegra210_pmc_sc7_beacon(data, 1);
+diff --git a/include/linux/syscore_ops.h b/include/linux/syscore_ops.h
+index ac6d71b..5452f3f 100644
+--- a/include/linux/syscore_ops.h
++++ b/include/linux/syscore_ops.h
+@@ -30,4 +30,7 @@ extern void syscore_resume(void);
+ #endif
+ extern void syscore_shutdown(void);
+ 
++/* DEBUG: platform reset used by the syscore.beacon parameter */
++void tegra_pmc_debug_reset(void);
++
+ #endif
+-- 
+2.43.0
+

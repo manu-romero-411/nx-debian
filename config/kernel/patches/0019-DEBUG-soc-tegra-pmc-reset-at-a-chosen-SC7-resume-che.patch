@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Manuel=20Jes=C3=BAs=20Romero=20Mateos?=
+ <manu4.2012@gmail.com>
+Date: Wed, 16 Dec 2026 20:05:35 +0000
+Subject: [PATCH] DEBUG: soc/tegra: pmc: reset at a chosen SC7 resume
+ checkpoint
+
+Without a serial console a failed deep sleep resume shows nothing: the
+console stays black with its rails on. Add a pmc.sc7_beacon parameter
+that resets the SoC at a resume checkpoint, so that a reboot into the
+bootloader means the kernel got that far:
+
+  1: first thing in syscore resume (back in the kernel after PSCI)
+  2: at PM_POST_SUSPEND (every device has resumed)
+
+Not for upstream; drop once SC7 resume works.
+---
+ drivers/soc/tegra/pmc.c | 44 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+
+diff --git a/drivers/soc/tegra/pmc.c b/drivers/soc/tegra/pmc.c
+index b663c42..85d050d 100644
+--- a/drivers/soc/tegra/pmc.c
++++ b/drivers/soc/tegra/pmc.c
+@@ -31,6 +31,7 @@
+ #include <linux/irq.h>
+ #include <linux/irq_work.h>
+ #include <linux/kernel.h>
++#include <linux/moduleparam.h>
+ #include <linux/of_address.h>
+ #include <linux/of_clk.h>
+ #include <linux/of.h>
+@@ -51,6 +52,7 @@
+ #include <linux/slab.h>
+ #include <linux/spinlock.h>
+ #include <linux/string_choices.h>
++#include <linux/suspend.h>
+ #include <linux/syscore_ops.h>
+ 
+ #include <soc/tegra/common.h>
+@@ -4413,6 +4415,45 @@ static const struct tegra_wake_event tegra210_wake_events[] = {
+ 	TEGRA_WAKE_IRQ("pmu", 51, 86),
+ };
+ 
++/*
++ * DEBUG: SC7 resume beacon. Without a serial console there is no way to
++ * tell where a deep sleep resume stops, so reset the SoC at a chosen
++ * checkpoint instead: if the console reboots, the kernel got that far.
++ *   1: first thing in syscore resume (the kernel is back after PSCI)
++ *   2: at PM_POST_SUSPEND (every device has resumed)
++ */
++static unsigned int sc7_beacon;
++static struct tegra_pmc *sc7_beacon_pmc;
++module_param(sc7_beacon, uint, 0644);
++MODULE_PARM_DESC(sc7_beacon, "DEBUG: reset at resume checkpoint 1 or 2");
++
++static void tegra210_pmc_sc7_beacon(struct tegra_pmc *pmc, unsigned int stage)
++{
++	if (sc7_beacon != stage)
++		return;
++
++	pr_emerg("tegra-pmc: SC7 beacon %u, resetting\n", stage);
++	tegra_pmc_restart(pmc);
++}
++
++static void tegra210_pmc_syscore_resume(void *data)
++{
++	tegra210_pmc_sc7_beacon(data, 1);
++}
++
++static int tegra210_pmc_pm_notify(struct notifier_block *nb,
++				  unsigned long action, void *unused)
++{
++	if (action == PM_POST_SUSPEND)
++		tegra210_pmc_sc7_beacon(sc7_beacon_pmc, 2);
++
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block tegra210_pmc_pm_nb = {
++	.notifier_call = tegra210_pmc_pm_notify,
++};
++
+ static int tegra210_pmc_syscore_suspend(void *data)
+ {
+ 	struct tegra_pmc *pmc = data;
+@@ -4443,6 +4484,7 @@ static int tegra210_pmc_syscore_suspend(void *data)
+ 
+ static const struct syscore_ops tegra210_pmc_syscore_ops = {
+ 	.suspend = tegra210_pmc_syscore_suspend,
++	.resume = tegra210_pmc_syscore_resume,
+ };
+ 
+ static void tegra210_pmc_init(struct tegra_pmc *pmc)
+@@ -4455,6 +4497,8 @@ static void tegra210_pmc_init(struct tegra_pmc *pmc)
+ 	pmc->syscore.ops = &tegra210_pmc_syscore_ops;
+ 	pmc->syscore.data = pmc;
+ 	register_syscore(&pmc->syscore);
++	sc7_beacon_pmc = pmc;
++	register_pm_notifier(&tegra210_pmc_pm_nb);
+ }
+ 
+ static const struct tegra_pmc_soc tegra210_pmc_soc = {
+-- 
+2.43.0
+

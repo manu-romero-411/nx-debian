@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Manuel=20Jes=C3=BAs=20Romero=20Mateos?=
+ <manu4.2012@gmail.com>
+Date: Wed, 16 Dec 2026 19:30:00 +0100
+Subject: [PATCH] arm64: tegra: tegra210b01: keep the BPMP out of the SMMU
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+On Mariko the BPMP firmware is started on the COP by the bootloader and
+accesses memory with physical addresses: the SMMU never enables the
+AVPC swgroup (debugfs smmu/swgroups shows "avpc no"). The bpmp node
+still inherits iommus from tegra210.dtsi, so the device sits in a
+translated DMA domain and dma_alloc_coherent() returns IOVAs that are
+handed to the firmware, which then writes to the wrong physical page.
+The visible symptom is an empty firmware tag at probe; the firmware
+tag buffer is the IOVA, not the buffer the CPU reads.
+
+Drop iommus for the B01 BPMP, as the L4T device tree does.
+---
+ arch/arm64/boot/dts/nvidia/tegra210b01.dtsi | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01.dtsi b/arch/arm64/boot/dts/nvidia/tegra210b01.dtsi
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01.dtsi
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01.dtsi
+@@ -169,6 +169,14 @@
+ 
+ 	bpmp@70016000 {
+ 		status = "okay";
++
++		/*
++		 * The BPMP firmware hekate starts on the COP runs untranslated:
++		 * the SMMU never enables the AVPC swgroup for it. With iommus set,
++		 * the DMA API hands it IOVAs (MRQ_QUERY_TAG and friends), which
++		 * the COP then uses as physical addresses.
++		 */
++		/delete-property/ iommus;
+ 	};
+ 
+ 	usb@70090000 {
+-- 
+2.47.0

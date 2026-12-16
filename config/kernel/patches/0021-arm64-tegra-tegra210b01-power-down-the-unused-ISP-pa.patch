@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Manuel=20Jes=C3=BAs=20Romero=20Mateos?=
+ <manu4.2012@gmail.com>
+Date: Wed, 16 Dec 2026 22:43:12 +0000
+Subject: [PATCH] arm64: tegra: tegra210b01: power down the unused ISP
+ partitions
+
+The bootloader leaves the VE (venc) and VE2 partitions powered on a
+Switch Lite, and since tegra210b01.dtsi deletes the venc domain (there
+is no VI unit) and the B01 powergate table has no ve2, Linux never
+turns them off: PWRGATE_STATUS reads 0x390ecf0d where L4T, which
+resumes from SC7 on the same firmware, has 0x190ecf09.
+
+Describe both partitions with their ISP clock and reset, and add ve2
+to the B01 powergate table, so that the PMC driver powers them down
+at probe like any other unused domain.
+---
+ arch/arm64/boot/dts/nvidia/tegra210b01.dtsi | 18 ++++++++++++++++++
+ drivers/soc/tegra/pmc.c                     |  1 +
+ 2 files changed, 19 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/nvidia/tegra210b01.dtsi b/arch/arm64/boot/dts/nvidia/tegra210b01.dtsi
+index 96b615a..24a9f3b 100644
+--- a/arch/arm64/boot/dts/nvidia/tegra210b01.dtsi
++++ b/arch/arm64/boot/dts/nvidia/tegra210b01.dtsi
+@@ -164,6 +164,24 @@
+ 
+ 		powergates {
+ 			/delete-node/ venc;
++
++			/*
++			 * There is no VI unit, but the bootloader leaves the
++			 * ISP partitions (VE and VE2) powered and nothing
++			 * turns them off: describe them so that genpd powers
++			 * them down as unused, as L4T does, before SC7.
++			 */
++			pd_ve: venc {
++				clocks = <&tegra_car TEGRA210_CLK_ISPA>;
++				resets = <&tegra_car 23>;
++				#power-domain-cells = <0>;
++			};
++
++			pd_ve2: ve2 {
++				clocks = <&tegra_car TEGRA210_CLK_ISPB>;
++				resets = <&tegra_car 3>;
++				#power-domain-cells = <0>;
++			};
+ 		};
+ 	};
+ 
+diff --git a/drivers/soc/tegra/pmc.c b/drivers/soc/tegra/pmc.c
+index 24b6ad2..d6ae91a 100644
+--- a/drivers/soc/tegra/pmc.c
++++ b/drivers/soc/tegra/pmc.c
+@@ -4572,6 +4572,7 @@ static const char * const tegra210b01_powergates[] = {
+ 	[TEGRA_POWERGATE_NVJPG] = "nvjpg",
+ 	[TEGRA_POWERGATE_AUD] = "aud",
+ 	[TEGRA_POWERGATE_DFD] = "dfd",
++	[TEGRA_POWERGATE_VE2] = "ve2",
+ };
+ 
+ static const struct tegra_pmc_soc tegra210b01_pmc_soc = {
+-- 
+2.43.0
+

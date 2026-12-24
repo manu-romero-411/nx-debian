@@ -8,3 +8,5 @@ RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-sessi
 RetroboxProject/retrobox-mangohud
 RetroboxProject/retrobox-emulationstation
 RetroboxProject/retrobox-overlay
+# the lock screen; the session needs it
+RetroboxProject/retrobox-greeter retrobox-greeter

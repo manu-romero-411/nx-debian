@@ -58,11 +58,12 @@ check "xfce has the pinned Xorg" has_line "${XFCE}" "xserver-xorg-core"
 check "retrobox has openbox" has_line "${RETROBOX}" "openbox"
 check "retrobox has lightdm" has_line "${RETROBOX}" "lightdm"
 check_not "retrobox has no XFCE" has_line "${RETROBOX}" "xfce4-session"
-check "retrobox starts at the greeter, without autologin" test -z "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)"
+check "retrobox logs into retrobox-system-settings' Openbox session" test "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)" = "retrobox-openbox"
 RPKG="${NXD_ROOT}/packages/nxd-retrobox"
 RLIST="${RPKG}/root/usr/share/nxd/releases.d/retrobox.list"
 check "that session comes from retrobox-system-settings' releases" \
     grep -qx 'RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-openbox' "${RLIST}"
+check "and so does the greeter that session depends on" grep -qx 'RetroboxProject/retrobox-greeter retrobox-greeter' "${RLIST}"
 check_not "nxd-retrobox has no session of its own any more" test -e "${RPKG}/root/usr/lib/nxd/retrobox-session"
 HOOK="${RPKG}/root/etc/retrobox/session.d/50-nxd-emulationstation"
 check "the session's step puts EmulationStation's defaults in place" test -x "${HOOK}"
@@ -87,7 +88,7 @@ check "nxd-update runs retrobox-update whole on the Retrobox image" \
     grep -q 'RETROBOX_UPDATE_INHIBITED=1 "${RETROBOX_UPDATE}" "${flags\[@\]}"' "${NXD_ROOT}/packages/nxd-common/root/usr/bin/nxd-update"
 check "the overlay may run nxd-update as root" \
     grep -q '<annotate key="org.freedesktop.policykit.exec.path">/usr/bin/nxd-update</annotate>' "${NXD_ROOT}/packages/nxd-common/root/usr/share/polkit-1/actions/org.nxd.update.policy"
-check "the retrobox release list names the five components" test "$(grep -c '^RetroboxProject/' "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/releases.d/retrobox.list")" -eq 5
+check "the retrobox release list names the six components" test "$(grep -c '^RetroboxProject/' "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/releases.d/retrobox.list")" -eq 6
 check "retrobox has a compositor" has_line "${RETROBOX}" picom
 check_not "picom's backend is the session's default (glx)" grep -q '^compositor' "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
 check "picom leaves a fullscreen game uncomposited" grep -qx 'unredirect = yes' "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"

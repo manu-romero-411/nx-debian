@@ -4,7 +4,7 @@
 # packages to take from it, when not all of them.
 RetroboxProject/retrobox-core
 # the console's Openbox session and system settings (not its labwc session)
-RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-openbox
+RetroboxProject/retrobox-console-settings retrobox-console-settings retrobox-session-openbox
 RetroboxProject/retrobox-mangohud
 RetroboxProject/retrostation retrostation
 RetroboxProject/retrobox-overlay

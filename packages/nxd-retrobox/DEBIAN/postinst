@@ -48,7 +48,7 @@ if [ "${1:-}" = configure ]; then
         /etc/default/nxd-lockscreen.dpkg-dist
 fi
 
-# needs retrobox-system-settings: when it comes in the same update but after
+# needs retrobox-console-settings: when it comes in the same update but after
 # this package, the next update writes the rule
 rule=/etc/polkit-1/rules.d/50-retrobox-console.rules
 user="$(getent passwd 1000 | cut -d: -f1 || true)"

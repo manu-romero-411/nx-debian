@@ -14,7 +14,7 @@ session="$(sed -n 3p "${spec}")"
 rm -f "${spec}"
 
 # The user's own group, unless a package made one of that name already
-# (retrobox-system-settings' postinst makes the system group retrobox, the
+# (retrobox-console-settings' postinst makes the system group retrobox, the
 # name of the Retrobox image's user): then that one is its group.
 if getent group "${name}" > /dev/null; then
     useradd --create-home --uid 1000 --gid "${name}" --shell /bin/bash "${name}"
@@ -32,7 +32,7 @@ for group in sudo adm systemd-journal audio video input render plugdev netdev bl
 done
 
 # The group whose members sudo lets update the system and install packages
-# without a password (retrobox-system-settings' sudoers.d/retrobox-nopasswd).
+# without a password (retrobox-console-settings' sudoers.d/retrobox-nopasswd).
 groupadd --system --force retrobox
 usermod --append --groups retrobox "${name}"
 # The same for nxd-update (nxd-common's sudoers.d/nxd-update and its polkit

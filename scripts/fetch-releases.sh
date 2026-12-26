@@ -12,7 +12,7 @@
 #
 # A line of a list is a repository, optionally followed by the names of the
 # packages to take from its releases (all of them when none is given):
-#   RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-openbox
+#   RetroboxProject/retrobox-console-settings retrobox-console-settings retrobox-session-openbox
 #
 # Only the releases GitHub does not mark as pre-releases are used, unless
 # --prereleases (or NXD_PRERELEASES=1) asks for the newest release of each

@@ -110,7 +110,7 @@ nxd-common's `postinst` makes the group, with the console's user (uid 1000) in
 it when it makes it, so a console installed before gets it too; the image puts
 its user in it (`config/hooks/20-user.sh`). In order:
 
-1. `retrobox-update --no-recommends`, run whole (retrobox-system-settings'
+1. `retrobox-update --no-recommends`, run whole (retrobox-console-settings'
    updater): `apt-get update` and `apt-get dist-upgrade` (Debian and the L4T
    packages; the L4T pins of `/etc/apt/preferences.d` still decide which comes
    from where), then Retrobox's packages from the lists of

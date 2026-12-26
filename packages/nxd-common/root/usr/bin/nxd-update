@@ -4,7 +4,7 @@
 #   nxd-update [--allow-prereleases]
 #   nxd-update [--allow-prereleases] --download-only DIR
 #
-#   1. Debian, the L4T packages and Retrobox's: retrobox-update (retrobox-system-
+#   1. Debian, the L4T packages and Retrobox's: retrobox-update (retrobox-console-
 #      settings' updater: apt-get update and dist-upgrade, then Retrobox's
 #      packages from the lists of /etc/retrobox/releases.d, then apt's
 #      clean-up). nxd-update is retrobox-update plus what only the Switch

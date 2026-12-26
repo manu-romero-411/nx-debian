@@ -126,7 +126,7 @@ while IFS= read -r line; do
     read -r -a wanted_packages <<< "${packages:-}" || true
     if [[ "${PRERELEASES}" == "1" ]]; then
         # the newest published release, pre-release or not (never a draft)
-        json="$(api_get "${API}/repos/${repo}/releases?per_page=30" | jq '[.[] | select(.draft != true and (.tag_name | endswith("-tarball") | not))][0]')" ||
+        json="$(api_get "${API}/repos/${repo}/releases?per_page=30" | jq '[.[] | select(.draft != true)][0]')" ||
             die "cannot read the releases of ${repo} (rate limited? set GITHUB_TOKEN)"
     else
         # GitHub's "latest" is the newest release that is not a pre-release

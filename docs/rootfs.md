@@ -192,7 +192,7 @@ The root filesystem is mounted by label, not by partition number.
 When a user is created and the variant sets `NXD_AUTOLOGIN_SESSION`, the user
 hook writes `/etc/lightdm/lightdm.conf.d/50-nxd-autologin.conf`: lightdm logs
 that user straight into the session. `xfce` starts the XFCE session
-(`xfce4-session`), `retrobox` retrobox-system-settings' Openbox session
+(`xfce4-session`), `retrobox` retrobox-console-settings' Openbox session
 (`retrobox-openbox`), with retrobox-greeter as the lock screen and after a
 session ends. The hook warns when the session is not installed.
 
@@ -290,8 +290,8 @@ main package list, so their dependencies come from Debian. `--releases-dir D`
 uses the `.deb` files in `D` instead (offline builds, tests), and
 `--no-releases` skips them.
 
-`retrobox` installs `retrobox-core`, `retrobox-system-settings` and
-`retrobox-session-openbox` (from retrobox-system-settings' releases: not its
+`retrobox` installs `retrobox-core`, `retrobox-console-settings` and
+`retrobox-session-openbox` (from retrobox-console-settings' releases: not its
 labwc session), `retrobox-mangohud`, `retrobox-emulationstation` and
 `retrobox-overlay`. lightdm logs the user into the `retrobox-openbox` session
 (`/usr/share/xsessions/retrobox-openbox.desktop`, from
@@ -326,7 +326,7 @@ goes back to the session, where picom is running again.
 The image's hook `config/hooks/retrobox/30-retrobox-polkit.sh` writes the
 console's polkit rule for the user (`retrobox-polkit-rule`): power off, reboot,
 and the time zone and keyboard layout that EmulationStation's console mode sets
-through `retrobox-system-settings`. Their Recommends are not installed; add the ones you want
+through `retrobox-console-settings`. Their Recommends are not installed; add the ones you want
 (for example the PySide6 settings window) to `config/packages/retrobox.list`.
 
 ## Building the installers (`nxd build`)

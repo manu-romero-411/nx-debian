@@ -10,7 +10,7 @@
 # GH_TOKEN (contents: write), GITHUB_REPOSITORY and GITHUB_SHA come from the
 # workflow; UPDATE_COMMAND is the console's updater the notes name
 # (retrobox-update by default; nx-debian's is nxd-update). The same file is in the three Retrobox repositories (core,
-# overlay, system-settings) and in nx-debian: keep the copies equal.
+# overlay, console-settings) and in nx-debian: keep the copies equal.
 #
 # The continuous release is always the tag "continuous": it is deleted and made
 # again on the new commit, so that there is one release (pre-release, so

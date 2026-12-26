@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs inside the rootfs, once the user exists (20-user.sh): the polkit rule of
 # the Retrobox console for that user (retrobox-polkit-rule, from
-# retrobox-system-settings): power off and reboot, and set the time zone and
-# the keyboard layout from EmulationStation (retrobox-system-settings), with
+# retrobox-console-settings): power off and reboot, and set the time zone and
+# the keyboard layout from EmulationStation (retrobox-console-settings), with
 # no password. Without a user, or without that package, there is no rule.
 set -eu
 
@@ -12,7 +12,7 @@ if [ -z "${user}" ]; then
     exit 0
 fi
 if ! command -v retrobox-polkit-rule > /dev/null 2>&1; then
-    echo "30-retrobox-polkit: warning: no retrobox-polkit-rule (retrobox-system-settings is not installed): no polkit rule" >&2
+    echo "30-retrobox-polkit: warning: no retrobox-polkit-rule (retrobox-console-settings is not installed): no polkit rule" >&2
     exit 0
 fi
 mkdir -p /etc/polkit-1/rules.d

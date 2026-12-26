@@ -2,7 +2,7 @@
 # updates it from (/etc/retrobox/releases.d/retrobox.list): the one of
 # nxd-retrobox with labwc's session instead of Openbox's, and retrobox-greeter.
 RetroboxProject/retrobox-core
-RetroboxProject/retrobox-system-settings retrobox-system-settings retrobox-session-labwc
+RetroboxProject/retrobox-console-settings retrobox-console-settings retrobox-session-labwc
 RetroboxProject/retrobox-mangohud
 RetroboxProject/retrobox-emulationstation
 RetroboxProject/retrobox-overlay

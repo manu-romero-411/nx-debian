@@ -71,12 +71,12 @@ components ship, and nothing of a component is copied here.
 
 - The steps in `/etc/retrobox/session.d` stay the machine's: EmulationStation's
   defaults for the Switch (`50`), its Ports (`55`), the Capture button (`60`) and
-  the power button (`61`). retrobox-system-settings runs them with the
+  the power button (`61`). retrobox-console-settings runs them with the
   components' steps (retrobox-greeter's `70-retrobox-power-manager`), by name,
   in both sessions; one of the same name here replaces a component's, a link to
   `/dev/null` turns it off.
 - `/etc/retrobox/releases.d/retrobox.list` (linked to
-  `/usr/share/nxd/releases.d/retrobox.list`) replaces retrobox-system-settings'
+  `/usr/share/nxd/releases.d/retrobox.list`) replaces retrobox-console-settings'
   list, because the image chooses which packages it is built with (the Openbox
   session, not the labwc one). The lists the components' packages install add
   their repositories without it (a repository in both is read once).

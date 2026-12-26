@@ -4,10 +4,10 @@
 #   nxd-update [--allow-prereleases]
 #   nxd-update [--allow-prereleases] --download-only DIR
 #
-#   1. Debian, the L4T packages and Retrobox's: retrobox-update (retrobox-system-
-#      settings' updater: apt-get update and dist-upgrade, then Retrobox's
-#      packages from the lists of /etc/retrobox/releases.d, then apt's
-#      clean-up). nxd-update is retrobox-update plus what only the Switch
+#   1. Debian, the L4T packages and Retrobox's: retrobox-update (retrobox-console-
+#      settings' updater: apt-get update and dist-upgrade, which brings
+#      Retrobox's packages from its apt repository, then apt's clean-up).
+#      nxd-update is retrobox-update plus what only the Switch
 #      has, so it does not redo any of it. Outside the Retrobox image (the
 #      other variants, or a system without retrobox-update), it does the apt
 #      part itself, and the Retrobox packages in step 2 if it has their list.

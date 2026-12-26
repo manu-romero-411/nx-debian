@@ -221,7 +221,7 @@ if [[ "${DRY_RUN}" -eq 0 ]]; then
     [[ -z "${NXD_PACKAGE_VERSION:-}" ]] || PACKAGE_ARGS+=(--version "${NXD_PACKAGE_VERSION}")
     "${SCRIPT_DIR}/build-packages.sh" "${PACKAGE_ARGS[@]}" "${STAGE}/nxd-debs"
 fi
-# What the variant downloads at its first start, done here instead.
+# The content that the variant brings already downloaded.
 PRELOAD="$(variant_setting "${VARIANT}" NXD_PRELOAD)"
 if [[ -n "${PRELOAD}" && "${NO_PRELOAD}" -eq 0 ]]; then
     printf '%s\n' "${PRELOAD}" | tr -s '[:space:]' '\n' | sed '/^$/d' > "${STAGE}/nxd-preload"

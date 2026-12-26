@@ -333,7 +333,7 @@ check "xfce has the joystick driver" has_line "${XFCE}" "xserver-xorg-input-joys
 check "retrobox drops the joystick Xorg config whatever package brings it" \
     grep -q 'path-exclude=/usr/share/X11/xorg.conf.d/\*joystick\*.conf' <(dpkg_excludes_file retrobox)
 check "retrobox preloads the theme, the bezels and the shaders" \
-    test "$(variant_setting retrobox NXD_PRELOAD)" = "theme bezels shaders"
+    test "$(variant_setting retrobox NXD_PRELOAD)" = "es-theme-iconic retrobat-bezels retrobox-shaders"
 check "retrobox runs in console mode" grep -qx 'console_mode = true' \
     "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
 # shellcheck disable=SC2016
@@ -413,7 +413,7 @@ check "that option is in the [LightDM] section" \
     "${NXD_ROOT}/packages/nxd-common/root/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf"
 check "the console has killall and chvt" bash -c "grep -qx psmisc '${NXD_ROOT}/config/packages/base.list' && grep -qx kbd '${NXD_ROOT}/config/packages/base.list'"
 "${NXD}" rootfs --variant retrobox --dry-run --output "${tmp}/out1" > /dev/null 2>&1 || true
-check "the preload list is staged for retrobox" grep -qx shaders "${tmp}/out1/retrobox/stage/nxd-preload"
+check "the preload list is staged for retrobox" grep -qx retrobox-shaders "${tmp}/out1/retrobox/stage/nxd-preload"
 "${NXD}" rootfs --variant retrobox --no-preload --dry-run --output "${tmp}/out2" > /dev/null 2>&1 || true
 check "--no-preload stages nothing" test ! -s "${tmp}/out2/retrobox/stage/nxd-preload"
 check "xfce has nothing to preload" test -z "$(variant_setting xfce NXD_PRELOAD)"

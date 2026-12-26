@@ -448,16 +448,14 @@ option is ignored. If the screen is still black after that, the logs are
     Retrobox puts them by default, so only what is big and the user brings is on the card.
   - Flashing a new image replaces the root partition and keeps the card's FAT32
     partition: the ROMs, BIOS and saves survive, the rest (home) does not.
-- **Content in the image.** Retrobox downloads its default theme
-  (es-theme-iconic), the RetroBat bezels and its shaders the first time it
-  starts. The hook runs Retrobox's downloader
-  (`python3 -m retrobox.startup.downloads`, not `retrobox --download`, which
-  the 0.6 release does not have) for the names in `NXD_PRELOAD` as the user,
-  while the image is built, and records the packages as offered, so
-  the first start has nothing left to fetch. They are the latest commit of
-  their GitHub repositories at build time. `nxd rootfs --no-preload` (or
-  `nxd build -- --no-preload`) skips it, for a quick build or without network:
-  Retrobox then downloads them at its first start, as it always did. The
+- **Content in the image.** Retrobox leaves the themes, the RetroBat bezels and
+  its shaders to be downloaded from its menus. The hook puts the ones of
+  `NXD_PRELOAD` in the image, as the user, while it is built: the theme, and the
+  packages of Retrobox's content downloader (`retrobox-store install`), which
+  are updated and removed from its menus as any other. They are the latest
+  commit of their GitHub repositories at build time. `nxd rootfs --no-preload`
+  (or `nxd build -- --no-preload`) skips it, for a quick build or without
+  network: they can be downloaded later. The
   bezels count in the size of the image and of the installer: look at the size
   `nxd build` prints (a release asset cannot reach 2 GiB).
 - **RetroArch in the image.** `NXD_EMULATORS="retroarch"` makes

@@ -2,10 +2,10 @@
 # Runs inside the rootfs, for the retrobox variant only, once the user exists
 # and the Retrobox packages are installed.
 #
-# Puts in the home of the user what Retrobox would download on its first start
-# (the names are in /tmp/nxd-preload: theme, bezels, shaders), and records that
-# it was offered, so the first start has nothing left to fetch. ROMs, BIOS and
-# saves are not here: they are in the SD card (nxd-sdcard).
+# Puts in the home of the user what Retrobox leaves to download by hand (the
+# names are in /tmp/nxd-preload): the theme, and the packages of its content
+# downloader (bezels, shaders). ROMs, BIOS and saves are not here: they are in
+# the SD card (nxd-sdcard).
 set -eu
 
 list=/tmp/nxd-preload
@@ -19,19 +19,24 @@ fi
 group="$(id -gn "${name}")"
 home="$(getent passwd "${name}" | cut -d: -f6)"
 
+# As the user it is for: the files end up with the right owner and in the
+# directories that Retrobox really uses.
+as_user() { runuser -u "${name}" -- env HOME="${home}" "$@"; }
+
 if [ -s "${list}" ]; then
-    # Retrobox's own downloader, as the user it is for: the files end up with
-    # the right owner and in the directories it really uses. The module is
-    # run directly, not through `retrobox --download`: that option exists
-    # only in newer releases, and in 0.6 `retrobox` with an unknown option
-    # starts EmulationStation.
-    # shellcheck disable=SC2046 # the names are words, one per line
-    runuser -u "${name}" -- env HOME="${home}" PYTHONPATH=/opt/retrobox/lib \
-        python3 -m retrobox.startup.downloads $(cat "${list}")
-    # "once" packages (bezels, shaders) are offered at the first start unless
-    # they are recorded as offered: pending() records them.
-    runuser -u "${name}" -- env HOME="${home}" PYTHONPATH=/opt/retrobox/lib \
-        python3 -c 'from retrobox.startup.downloads import pending; pending()'
+    while read -r content; do
+        case "${content}" in
+            es-theme-*)
+                theme="${home}/.local/share/retrobox/themes/${content}"
+                as_user mkdir -p "${theme}"
+                wget -q -O /tmp/theme.tar.gz \
+                    "https://github.com/manu-creative-411/${content}/archive/HEAD.tar.gz"
+                as_user tar -xzf /tmp/theme.tar.gz -C "${theme}" --strip-components=1
+                rm -f /tmp/theme.tar.gz
+                ;;
+            *) as_user /opt/retrobox/bin/retrobox-store install "${content}" ;;
+        esac
+    done < "${list}"
 fi
 rm -f "${list}"
 chown -R "${name}:${group}" "${home}"

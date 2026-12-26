@@ -45,9 +45,9 @@ Usage: build-rootfs.sh [options]
                     pre-release (by default, only releases that are not)
   --debs DIR        also install the .deb files in DIR (the kernel and Mesa
                     that nxd kernel and nxd mesa build, for the mainline variant)
-  --no-preload      do not put in the image what the variant downloads or
-                    installs at its first start (themes, bezels, shaders and
-                    the emulators: big, slow, online)
+  --no-preload      do not put in the image the content and the emulators of
+                    the variant (themes, bezels, shaders, RetroArch: big,
+                    slow, online)
   --dry-run         print the mmdebstrap command and stop
   -h, --help        this text
 
@@ -327,7 +327,7 @@ if [[ "${DRY_RUN}" -eq 0 ]]; then
     [[ -z "${NXD_PACKAGE_VERSION:-}" ]] || PACKAGE_ARGS+=(--version "${NXD_PACKAGE_VERSION}")
     "${SCRIPT_DIR}/build-packages.sh" "${PACKAGE_ARGS[@]}" "${STAGE}/nxd-debs"
 fi
-# What the variant downloads at its first start, done here instead.
+# The content that the variant brings already downloaded.
 PRELOAD="$(variant_setting "${VARIANT}" NXD_PRELOAD)"
 if [[ -n "${PRELOAD}" && "${NO_PRELOAD}" -eq 0 ]]; then
     printf '%s\n' "${PRELOAD}" | tr -s '[:space:]' '\n' | sed '/^$/d' > "${STAGE}/nxd-preload"

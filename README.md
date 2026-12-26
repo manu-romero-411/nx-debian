@@ -95,8 +95,7 @@ Common to both:
   button layout (the east button confirms), the Switch Lite's pad with Home as
   the hotkey, larger text for the small screen.
 * RetroArch and a base set of cores already installed (more from the Content
-  Downloader), with the theme, bezels and shaders Retrobox would download at
-  its first start.
+  Downloader), with a theme, and Retrobox's bezels and shaders.
 * ROMs, BIOS and saves in the SD card's FAT32 partition (`/sdcard/retrobox`),
   the one Hekate, Android and a PC see too.
 * The volume buttons change the volume and show it at the top of the screen;

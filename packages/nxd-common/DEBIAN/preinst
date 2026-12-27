@@ -4,6 +4,9 @@
 # the lines that set the volume to 100% (/usr/lib/nxd/ucm-volume).
 set -eu
 
+# nxd-update and its rule for sudo are gone: the updates come from apt
+dpkg-maintscript-helper rm_conffile /etc/sudoers.d/nxd-update -- "$@"
+
 ucm=/usr/share/alsa/ucm2/Tegra/tegra-snd-t210ref-mobile-rt565x/HiFi.conf
 
 case "${1:-}" in

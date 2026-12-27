@@ -57,10 +57,8 @@ scripts/rebuild-retrobox-mainline.sh          # waits for the kernel workflow, t
 ```
 
 It is `scripts/rebuild-mainline.sh --variant retrobox-mainline --prereleases`:
-`debs/` needs an `nxd-mesa_*.deb`, and Retrobox's packages come from
-pre-releases (`NXD_RELEASES=stable` for releases only) until
-retrobox-session-labwc has a release with the machine's environment
-(`/etc/retrobox/labwc`) and its display-manager start.
+`debs/` needs an `nxd-mesa_*.deb`, and Retrobox's packages are the pre-releases
+(`NXD_RELEASES=stable`: the releases).
 
 The variant is built from layers (`NXD_LAYERS="mainline retrobox
 retrobox-mainline"`): the overlay, firmware and hooks of `mainline`, then
@@ -97,12 +95,7 @@ What differs from the L4T Retrobox image:
 - `/etc/pipewire/pipewire.conf.d/50-nxd-quantum.conf`: a quantum of 1024
   samples. The Tegra sound card misses about half of the cycles of the
   default 256 (thousands of xruns in `pw-top`) and the games crackle;
-  `rtkit` is installed too, so PipeWire gets realtime priority;
-- the release list of the console, `retrobox-update`'s
-  `/etc/retrobox/releases.d/retrobox.list`: `nxd-retrobox`'s names Openbox's
-  session, so it is diverted (`dpkg-divert`) for one that names labwc's and
-  retrobox-greeter (`/usr/share/nxd/retrobox/retrobox-mainline.list`, also
-  the list the image is built from).
+  `rtkit` is installed too, so PipeWire gets realtime priority.
 
 The hook `config/hooks/retrobox-mainline/10-retrobox-labwc.sh` reconfigures
 retrobox-session-labwc once the user exists (it does nothing at its install,

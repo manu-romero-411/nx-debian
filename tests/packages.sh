@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # Test of nx-debian's own packages: what build-packages.sh (nxd debs) puts in
-# them, and which packages nxd-update takes from GitHub releases, against a
-# fake GitHub API served over http on localhost (--download-only: no apt).
+# them.
 set -euo pipefail
 
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NXD_ROOT="$(cd "${TESTS_DIR}/.." && pwd)"
-UPDATE="${NXD_ROOT}/packages/nxd-common/root/usr/bin/nxd-update"
 
-for tool in curl jq dpkg-deb python3 git; do
+for tool in dpkg-deb python3 git gpg; do
     command -v "${tool}" > /dev/null 2>&1 || { echo "skipped: no ${tool}"; exit 0; }
 done
 
@@ -28,9 +26,7 @@ check_not() {
 }
 
 tmp="$(mktemp -d)"
-server=""
 cleanup() {
-    [[ -z "${server}" ]] || kill "${server}" 2> /dev/null || true
     rm -rf "${tmp}"
 }
 trap cleanup EXIT
@@ -48,10 +44,6 @@ check "nxd-retrobox needs the nxd-common of its version" \
 check "the files under /etc are conffiles" \
     grep -qx '/etc/retrobox/retrobox.ini.d/50-nxd.ini' <<< "$(dpkg-deb --ctrl-tarfile "${RETRO}" | tar -xO ./conffiles)"
 check "the files belong to root" test -z "$(dpkg-deb -c "${RETRO}" | awk '$2 != "root/root"')"
-check "nxd-update is executable" grep -q '^-rwxr-xr-x .*\./usr/bin/nxd-update$' <<< "$(dpkg-deb -c "${COMMON}")"
-# Debian's PATH for a user (/etc/profile, /etc/login.defs) has no sbin: in
-# /usr/sbin, `nxd-update` was "command not found" for the console's user
-check_not "...and in a user's PATH, not in /usr/sbin" grep -q '\./usr/sbin/' <<< "$(dpkg-deb -c "${COMMON}")"
 check "the session's step is executable" grep -q '^-rwxr-xr-x .*\./etc/retrobox/session.d/50-nxd-emulationstation$' <<< "$(dpkg-deb -c "${RETRO}")"
 # left running, picom leaves the screen black (or misdrawn) at the resume
 check "the compositor sleep hook is in nxd-retrobox, executable" grep -q '^-rwxr-xr-x .*\./usr/lib/systemd/system-sleep/nxd-picom$' <<< "$(dpkg-deb -c "${RETRO}")"
@@ -785,193 +777,24 @@ check "the same version as the CI's" \
 check "outside git: 0.0.0 and the time" \
     test "$(NXD_ROOT="${tmp}/debs" NXD_BUILD_STAMP=20261127093012 "${BUILD}" --print-version)" = 0.0.0.20261127093012
 
-## nxd-update ----------------------------------------------------------------
-
-SITE="${tmp}/site"
-mkdir -p "${SITE}"
-PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
-BASE="http://127.0.0.1:${PORT}"
-
-# mkdeb ASSET FILE: a package whose name and version are the asset's
-mkdeb() {
-    local name="$1" dir version
-    version="${name#*_}"
-    version="${version%%_*}"
-    dir="$(mktemp -d "${tmp}/deb.XXXXXX")"
-    mkdir -p "${dir}/DEBIAN"
-    printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: t <t@invalid>\nDescription: t\n' \
-        "${name%%_*}" "${version}" > "${dir}/DEBIAN/control"
-    dpkg-deb --build "${dir}" "$2" > /dev/null
-}
-
-# release REPO TAG PRERELEASE ASSET...: publishes a release with those assets
-# and their SHA256SUMS ("badsum" spoils the checksum of the first .deb)
-release() {
-    local repo="$1" tag="$2" pre="$3" asset badsum=0 name
-    shift 3
-    local dir="${SITE}/dl/${repo}/${tag}" names=() assets="[]"
-    mkdir -p "${dir}" "${SITE}/repos/${repo}/releases"
-    for asset in "$@"; do
-        if [[ "${asset}" == badsum ]]; then
-            badsum=1
-            continue
-        fi
-        [[ "${asset}" != *.deb ]] || mkdeb "${asset}" "${dir}/${asset}"
-        [[ "${asset}" == *.deb ]] || echo zip > "${dir}/${asset}"
-        names+=("${asset}")
-    done
-    (cd "${dir}" && sha256sum -- "${names[@]}" > SHA256SUMS)
-    # a checksum no file has (changing one character of the real one could
-    # leave it as it was)
-    [[ "${badsum}" -eq 0 ]] || sed -i -E "1s/^[0-9a-f]{64}/$(printf '%064d' 0)/" "${dir}/SHA256SUMS"
-    names+=(SHA256SUMS)
-    for name in "${names[@]}"; do
-        assets="$(jq -c --arg n "${name}" --arg u "${BASE}/dl/${repo}/${tag}/${name}" \
-            --arg d "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" '. + [{name: $n, browser_download_url: $u, updated_at: $d}]' <<< "${assets}")"
-    done
-    jq -n --arg tag "${tag}" --argjson pre "${pre}" --argjson assets "${assets}" --arg t "$(date +%s%N)" \
-        '{tag_name: $tag, prerelease: $pre, draft: false, assets: $assets, created: $t}' \
-        > "${SITE}/repos/${repo}/releases/${tag}.json"
-    [[ "${pre}" == true ]] || cp "${SITE}/repos/${repo}/releases/${tag}.json" "${SITE}/repos/${repo}/releases/latest"
-    # the list endpoint, newest first (the server drops the query string)
-    jq -s 'sort_by(.created) | reverse' "${SITE}/repos/${repo}/releases/"*.json > "${SITE}/repos/${repo}/releases/index.html"
-}
-
-release Me/nxd v1.0.0 false nxd-common_1.0.0_all.deb nxd-retrobox_1.0.0_all.deb image-installer.zip
-release Me/nxd continuous true nxd-common_1.0.0.git3.gabcdef0_all.deb nxd-retrobox_1.0.0.git3.gabcdef0_all.deb
-release Org/core v2.0 false core_2.0_arm64.deb core_2.0_amd64.deb
-release Org/bad v1.0 false bad_1.1_all.deb badsum
-release Org/images v1.0 false image-installer.zip
-
-(cd "${SITE}" && exec python3 -m http.server "${PORT}" --bind 127.0.0.1 > /dev/null 2>&1) &
-server=$!
-for _ in $(seq 1 50); do
-    curl -fs "${BASE}/repos/Me/nxd/releases/latest" > /dev/null 2>&1 && break
-    sleep 0.1
-done
-
-export NXD_GITHUB_API="${BASE}" NXD_ARCH=arm64 NXD_RELEASE_TAG_RE='debian[-_.]?13|trixie'
-export NXD_RELEASES_DIR="${tmp}/lists" NXD_STATE_DIR="${tmp}/state" NXD_UPDATE_INSTALLED="${tmp}/installed"
-mkdir -p "${NXD_RELEASES_DIR}"
-printf '%s\n' "# nx-debian" Me/nxd > "${NXD_RELEASES_DIR}/nx-debian.list"
-printf '%s\n' "Org/core core   # only its core package" Org/images > "${NXD_RELEASES_DIR}/retrobox.list"
-
-# update [FLAGS...]: the packages nxd-update would install, by file name
-update() {
-    rm -rf "${tmp}/dl"
-    "${UPDATE}" "$@" --download-only "${tmp}/dl" 2> "${tmp}/log" | xargs -r -n1 basename | sort | tr '\n' ' '
-}
-
-printf '%s\n' "nxd-common 0.9" "core 1.0" > "${NXD_UPDATE_INSTALLED}"
-check "the newer release of what is installed" test "$(update)" = "core_2.0_arm64.deb nxd-common_1.0.0_all.deb "
-check_not "not nxd-retrobox" grep -q 'nxd-retrobox' <<< "$(update)"
-check "not the pre-release without the flag" grep -q 'Me/nxd v1.0.0: nxd-common' "${tmp}/log"
-check "the pre-release with --allow-prereleases" \
-    test "$(update --allow-prereleases)" = "core_2.0_arm64.deb nxd-common_1.0.0.git3.gabcdef0_all.deb "
-check "a repository without packages is skipped" grep -q 'Org/images: no release with packages' "${tmp}/log"
-printf '%s\n' "Org/core core" Org/missing Org/images > "${NXD_RELEASES_DIR}/retrobox.list"
-check "a repository the API cannot read does not stop the others" grep -q 'core_2.0_arm64.deb' <<< "$(update --allow-prereleases)"
-check "...and says what GitHub answered" grep -q '/repos/Org/missing/releases?per_page=30: HTTP 404' "${tmp}/log"
-printf '%s\n' "Org/core core   # only its core package" Org/images > "${NXD_RELEASES_DIR}/retrobox.list"
-
-printf '%s\n' "nxd-common 1.0.0" "nxd-retrobox 1.0.0" "core 2.0" > "${NXD_UPDATE_INSTALLED}"
-check "nothing when everything is up to date" test -z "$(update)"
-check "...and it says so" grep -q 'nxd-common 1.0.0 is up to date' "${tmp}/log"
-check "a pre-release after the release is newer" \
-    test "$(update --allow-prereleases)" = "nxd-common_1.0.0.git3.gabcdef0_all.deb nxd-retrobox_1.0.0.git3.gabcdef0_all.deb "
-
-# the release installed last time is not downloaded again
-mkdir -p "${NXD_STATE_DIR}"
-cp "${tmp}/dl/Me_nxd/state" "${NXD_STATE_DIR}/Me_nxd"
-update --allow-prereleases > /dev/null
-check "a release installed before is not downloaded again" grep -q 'Me/nxd continuous (pre-release): up to date' "${tmp}/log"
-
-# the packages a list names come even when they are not installed yet
-printf '%s\n' "nxd-common 1.0.0" "nxd-retrobox 1.0.0" > "${NXD_UPDATE_INSTALLED}"
-check "a package the list names is installed when it is not yet" test "$(update)" = "core_2.0_arm64.deb "
-check "...and said to be new" grep -q 'Org/core v2.0: core 2.0 (new)' "${tmp}/log"
-
-# a release whose files are being replaced (a release re-uploaded by hand)
-release Org/two v1 false two_1.0_all.deb two_1.5_all.deb
-release Org/half v1 false half_2.0_all.deb
-sed -i '/half_2.0_all.deb/d' "${SITE}/dl/Org/half/v1/SHA256SUMS"
-printf '%s\n' "two 0.9" "half 1.0" > "${NXD_UPDATE_INSTALLED}"
-printf '%s\n' Org/two Org/half > "${NXD_RELEASES_DIR}/retrobox.list"
-rm -rf "${NXD_STATE_DIR}"
-check "with two versions of a package, the highest" test "$(update)" = "two_1.5_all.deb "
-check "a package not in SHA256SUMS yet is skipped, nothing stops" grep -q 'half_2.0_all.deb is not in its SHA256SUMS yet' "${tmp}/log"
-check_not "...and that release is not remembered, so the next run takes it" test -e "${tmp}/dl/Org_half/state"
-# --allow-prereleases goes by the date of the packages: a pre-release made
-# long ago whose files were just replaced wins over a release made after it
-release Org/roll rolling true roll_1.1_all.deb
-release Org/roll v1.0 false roll_1.0_all.deb
-jq --arg d "$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%S.%NZ)" '.assets |= map(.updated_at = $d)' \
-    "${SITE}/repos/Org/roll/releases/rolling.json" > "${tmp}/rolling.json"
-mv "${tmp}/rolling.json" "${SITE}/repos/Org/roll/releases/rolling.json"
-jq -s 'sort_by(.created) | reverse' "${SITE}/repos/Org/roll/releases/"*.json > "${SITE}/repos/Org/roll/releases/index.html"
-printf '%s\n' "roll 0.5" > "${NXD_UPDATE_INSTALLED}"
-printf '%s\n' Org/roll > "${NXD_RELEASES_DIR}/retrobox.list"
-check "the release with the newest packages, not the newest release" test "$(update --allow-prereleases)" = "roll_1.1_all.deb "
-check "...while without the flag, the release" test "$(update)" = "roll_1.0_all.deb "
-
-# a repository with pre-releases only: GitHub answers /releases/latest 404,
-# which is no reason to warn
-release Org/pre beta true pre_2.0_all.deb
-printf '%s\n' "pre 1.0" > "${NXD_UPDATE_INSTALLED}"
-printf '%s\n' Org/pre > "${NXD_RELEASES_DIR}/retrobox.list"
-check "pre-releases only, without the flag: nothing" test -z "$(update)"
-check "...saying that the flag would take them" grep -q 'Org/pre: no release with packages (pre-releases need' "${tmp}/log"
-check_not "...and no warning" grep -q 'warning' "${tmp}/log"
-check "...and with the flag, the pre-release" test "$(update --allow-prereleases)" = "pre_2.0_all.deb "
-
-# running itself again (sudo, systemd-inhibit) keeps the options: the option
-# loop consumes "$@"
-if [[ "${EUID}" -ne 0 ]]; then
-    mkdir -p "${tmp}/bin"
-    printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s"\n' "${tmp}/sudo-args" > "${tmp}/bin/sudo"
-    chmod +x "${tmp}/bin/sudo"
-    PATH="${tmp}/bin:${PATH}" "${UPDATE}" --allow-prereleases > /dev/null 2>&1 || true
-    check "through sudo, with the options it was given" grep -qx -- '--allow-prereleases' "${tmp}/sudo-args"
-    check "...as itself, by its real path (the one sudoers names)" \
-        test "$(sed -n 2p "${tmp}/sudo-args")" = "$(readlink -f "${UPDATE}")"
-    check "...marked, so that it never goes round again" grep -qx -- '--escalated' "${tmp}/sudo-args"
-    check_not "...and a second time it stops instead" "${UPDATE}" --escalated
-    check_not "--download-only is not accepted through sudo" env SUDO_USER=x "${UPDATE}" --download-only "${tmp}/dl-sudo"
-fi
-
-## no password for the nxd group: sudo and polkit
-SUDOERS="${CPKG}/root/etc/sudoers.d/nxd-update"
-check "the sudo rule is the nxd group's, for nxd-update only, with no password" \
-    grep -qx '%nxd ALL=(root) NOPASSWD: NXD_UPDATE, !NXD_UPDATE_DOWNLOAD' "${SUDOERS}"
-check "...for its real path" grep -qx 'Cmnd_Alias NXD_UPDATE = /usr/bin/nxd-update' "${SUDOERS}"
-check "...not for --download-only" grep -qx 'Cmnd_Alias NXD_UPDATE_DOWNLOAD = /usr/bin/nxd-update \*--download-only\*' "${SUDOERS}"
-if command -v visudo > /dev/null 2>&1; then
-    check "...which sudo takes" visudo -cqf "${SUDOERS}"
-fi
-check "...read-only in the package (sudo wants 0440)" \
-    grep -q '^-r--r----- .*\./etc/sudoers.d/nxd-update$' <<< "$(dpkg-deb -c "${COMMON}")"
-check "...a conffile" bash -c "dpkg-deb --ctrl-tarfile '${COMMON}' | tar -xO ./conffiles | grep -qx /etc/sudoers.d/nxd-update"
-check "the polkit rule lets the nxd group run it with pkexec" \
-    grep -q 'action.id == "org.nxd.update" && subject.isInGroup("nxd")' \
-    "${CPKG}/root/usr/share/polkit-1/rules.d/50-nxd-update.rules"
-check "nxd-common makes the group" grep -q 'addgroup --system nxd' "${CPKG}/DEBIAN/postinst"
-check "...with the console's user in it, on a console installed before" grep -q 'getent passwd 1000' "${CPKG}/DEBIAN/postinst"
-# shellcheck disable=SC2016 # the literal text of the hook
-check "the image's user is in it" grep -qx 'usermod --append --groups nxd "${name}"' "${NXD_ROOT}/config/hooks/20-user.sh"
-check "nxd-common needs sudo" grep -qw 'sudo' <<< "$(dpkg-deb -f "${COMMON}" Depends)"
-
-printf '%s\n' "bad 1.0" > "${NXD_UPDATE_INSTALLED}"
-printf '%s\n' Org/bad > "${NXD_RELEASES_DIR}/retrobox.list"
-check_not "a package that does not match SHA256SUMS stops it" \
-    "${UPDATE}" --download-only "${tmp}/dl2"
-check "...saying why" bash -c "'${UPDATE}' --download-only '${tmp}/dl3' 2>&1 | grep -q 'does not match the SHA256SUMS'"
+## the updates: apt, with Retrobox's repository ---------------------------------
+RETROBOX_SOURCES="${CPKG}/root/usr/share/nxd/retrobox.sources"
+mkdir -p "${tmp}/sources"
+cp "${RETROBOX_SOURCES}" "${tmp}/sources/"
+check "nxd-common has Retrobox's apt repository, which apt can read" \
+    grep -q "^'https://retroboxproject.github.io/apt/releases/dists/trixie/InRelease' " \
+    <(apt-get update --print-uris -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="${tmp}/sources")
+gpg --homedir "$(mktemp -d -p "${tmp}")" --batch --show-keys --with-colons \
+    <(sed -n '/^Signed-By:/,$ { /^Signed-By:/d; s/^ //; s/^\.$//; p }' "${RETROBOX_SOURCES}") > "${tmp}/key" 2> /dev/null || true
+check "...with its key" grep -qx 'fpr:::::::::A406E2B0803DB5D5472AC7C0926F6AB2C65A237B:' "${tmp}/key"
+check "nxd-retrobox brings Retrobox from it" \
+    grep -q 'retrobox-core, retrostation, retrobox-overlay, retrobox-mangohud, retrobox-session-openbox | retrobox-session-labwc' <<< "$(dpkg-deb -f "${RETRO}" Depends)"
 
 PIN="${NXD_ROOT}/packages/nxd-common/root/etc/apt/preferences.d/50-nxd-no-l4t-meta.pref"
 check "Switchroot's essential metapackage is never installed" grep -qx 'Package: nintendo-switch-meta switch-l4t-repo' "${PIN}"
 check "...pinned below zero" grep -qx 'Pin-Priority: -1' "${PIN}"
-check "nxd-update installs no Recommends, as the image is built" grep -q 'APT::Install-Recommends=false' "${UPDATE}"
-check "--help works without root" "${UPDATE}" --help
-check_not "an unknown option is refused" "${UPDATE}" --nope
+check "apt installs no Recommends, as the image is built" \
+    grep -qx 'APT::Install-Recommends "false";' "${CPKG}/root/etc/apt/apt.conf.d/50-nxd-no-recommends"
 
 ## Moonlight and the L4T Megascript ------------------------------------------
 QT6="${tmp}/debs/nxd-qt6-compat_1.2.3_all.deb"

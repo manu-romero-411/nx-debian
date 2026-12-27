@@ -32,15 +32,13 @@ jobs:
         run: pylint scripts/*.py config/overlay/mainline/usr/local/bin/nxd-perf config/overlay/mainline/usr/local/bin/nxd-flip-trace packages/nxd-retrobox/root/usr/share/nxd/retrobox/capture-button packages/nxd-retrobox/root/usr/share/nxd/retrobox/power-button packages/nxd-common/root/usr/lib/nxd/touch-slop
       - name: Lists, variants and dry runs
         run: tests/test-lists.sh
-      - name: Release packages (fake GitHub API)
-        run: tests/releases.sh
       - name: Version and publishing scripts (fake gh)
         run: .github/scripts/ci-scripts-test.sh
       - name: SD card partition
         run: tests/sdcard.sh
       - name: CPU governor (fake sysfs)
         run: tests/governor.sh
-      - name: nx-debian's packages and nxd-update (fake GitHub API)
+      - name: nx-debian's packages
         run: tests/packages.sh
       - name: switch-rotate and switch-sensors (fake xrandr and xinput)
         run: tests/xfce.sh

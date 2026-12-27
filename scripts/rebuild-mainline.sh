@@ -11,8 +11,7 @@
 #
 #   --variant NAME   a variant on the mainline stack (mainline, the default,
 #                    or retrobox-mainline: scripts/rebuild-retrobox-mainline.sh)
-#   --prereleases    the newest release of each repository of the variant's
-#                    release list, a pre-release or not (nxd rootfs --prereleases)
+#   --prereleases    the pre-releases of Retrobox (nxd rootfs --prereleases)
 
 set -euo pipefail
 

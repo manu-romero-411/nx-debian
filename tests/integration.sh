@@ -126,12 +126,12 @@ printf '# nothing\n' > "${CONFIG}/packages/x11.list"
 # Stands for lightdm: all the user hook looks for is /etc/lightdm.
 mkdir -p "${CONFIG}/overlay/test/etc/lightdm"
 : > "${CONFIG}/overlay/test/etc/lightdm/.keep"
-printf 'NXD_VARIANT_DESCRIPTION="test"\nNXD_VARIANT_LISTS="base l4t x11"\nNXD_PATH_EXCLUDES="/usr/share/doc/* /usr/share/man/*"\nNXD_PATH_INCLUDES="/usr/share/doc/*/copyright"\nNXD_MASK_UNITS="apt-daily.timer fstrim.timer"\nNXD_AUTOLOGIN_SESSION="xfce"\nNXD_RELEASE_LIST="test"\n' > "${CONFIG}/variants/test.conf"
-# A release package, as --releases-dir hands it over (no network needed).
-mkdir -p "${WORK}/release-pkg/DEBIAN" "${WORK}/release-pkg/opt/fake" "${WORK}/releases"
-printf 'Package: fake-release\nVersion: 1.0\nArchitecture: all\nMaintainer: t <t@invalid>\nDescription: t\n' > "${WORK}/release-pkg/DEBIAN/control"
-printf 'hello\n' > "${WORK}/release-pkg/opt/fake/hello"
-dpkg-deb --build "${WORK}/release-pkg" "${WORK}/releases/fake-release_1.0_all.deb" > /dev/null
+printf 'NXD_VARIANT_DESCRIPTION="test"\nNXD_VARIANT_LISTS="base l4t x11"\nNXD_PATH_EXCLUDES="/usr/share/doc/* /usr/share/man/*"\nNXD_PATH_INCLUDES="/usr/share/doc/*/copyright"\nNXD_MASK_UNITS="apt-daily.timer fstrim.timer"\nNXD_AUTOLOGIN_SESSION="xfce"\n' > "${CONFIG}/variants/test.conf"
+# A local package (--debs).
+mkdir -p "${WORK}/local-pkg/DEBIAN" "${WORK}/local-pkg/opt/fake" "${WORK}/debs"
+printf 'Package: fake-local\nVersion: 1.0\nArchitecture: all\nMaintainer: t <t@invalid>\nDescription: t\n' > "${WORK}/local-pkg/DEBIAN/control"
+printf 'hello\n' > "${WORK}/local-pkg/opt/fake/hello"
+dpkg-deb --build "${WORK}/local-pkg" "${WORK}/debs/fake-local_1.0_all.deb" > /dev/null
 
 # A hook of this variant only (config/hooks/<variant>/), and one of another
 # variant that must not run.
@@ -189,7 +189,7 @@ trap 'kill "${HTTP_PID}" 2> /dev/null || true; rm -rf "${WORK}"' EXIT
 sleep 1
 export NXD_L4T_URL="http://127.0.0.1:${PORT}/"
 OUT="${WORK}/out"
-NXD_PASSWORD='s3cret' "${NXD}" rootfs --variant test --component noble --user manu --releases-dir "${WORK}/releases" --output "${OUT}" > "${WORK}/rootfs.out" 2>&1 || {
+NXD_PASSWORD='s3cret' "${NXD}" rootfs --variant test --component noble --user manu --debs "${WORK}/debs" --output "${OUT}" > "${WORK}/rootfs.out" 2>&1 || {
     tail -n 30 "${WORK}/rootfs.out"
     bad "the rootfs was built"
 }
@@ -232,10 +232,10 @@ if [[ -f "${TAR}" ]]; then
     NUMERIC="$(tar --numeric-owner -tvf "${TAR}")"
     expect "rootfs: /etc is root's" "$(grep -E ' \./etc/?$' <<< "${NUMERIC}")" '^d[rwx-]{9} 0/0 '
     expect "rootfs: the overlay's files are root's" "$(grep -E ' \./etc/(hostname|hosts|fstab)$' <<< "${NUMERIC}" | grep -vc ' 0/0 ' || true)" '^0$'
-    expect "rootfs: the release package is installed" "${MANIFEST}" $'fake-release\t'
+    expect "rootfs: the local package is installed" "${MANIFEST}" $'fake-local\t'
     expect "rootfs: nx-debian's own nxd-common is installed" "${MANIFEST}" $'nxd-common\t'
-    expect "rootfs: the release package files are there" "${LISTING}" 'opt/fake/hello'
-    expect "rootfs: no release debs left behind" \
+    expect "rootfs: the local package files are there" "${LISTING}" 'opt/fake/hello'
+    expect "rootfs: no debs left behind" \
         "$(printf '%s\n' "${LISTING}" | grep -c 'tmp/nxd-debs' || true)" '^0$'
     expect "rootfs: the hook of the variant ran" "${LISTING}" ' \./nxd-variant-hook$'
     expect "rootfs: the hook of another variant did not" \

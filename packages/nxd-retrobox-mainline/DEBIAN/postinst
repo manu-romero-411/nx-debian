@@ -4,6 +4,10 @@
 # /etc/retrobox/greeter.ini, the first time only (one written by hand stays).
 set -eu
 
+# the release list that earlier versions diverted is gone
+[ "${1:-}" != configure ] || dpkg-divert --package nxd-retrobox-mainline --remove --no-rename \
+    /etc/retrobox/releases.d/retrobox.list > /dev/null
+
 ini=/etc/retrobox/greeter.ini
 if [ "${1:-}" = configure ] && [ -z "${2:-}" ] && [ -f "${ini}" ] &&
     ! grep -Eq '^[[:space:]]*session[[:space:]]*=' "${ini}"; then

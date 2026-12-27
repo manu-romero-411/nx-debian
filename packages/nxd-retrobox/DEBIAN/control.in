@@ -4,11 +4,11 @@ Architecture: all
 Maintainer: Manuel Jesús Romero Mateos <manu4.2012@gmail.com>
 Section: games
 Priority: optional
-Depends: nxd-common (= @VERSION@), openbox, picom, pulseaudio-utils, dosfstools, util-linux, mount, psmisc, x11-xserver-utils
-Recommends: retrobox-session-openbox
+Depends: nxd-common (= @VERSION@), retrobox-core, retrostation, retrobox-overlay, retrobox-mangohud, retrobox-session-openbox | retrobox-session-labwc, openbox, picom, pulseaudio-utils, dosfstools, util-linux, mount, psmisc, x11-xserver-utils
 Homepage: https://github.com/manu-romero-411/nx-debian
 Description: Debian on the Nintendo Switch: the Retrobox console
- The system files of the nx-debian Retrobox image: what its Openbox session
+ Retrobox, from its apt repository, and the system files of the nx-debian
+ Retrobox image: what its Openbox session
  (retrobox-openbox, from retrobox-session-openbox) needs for the Switch, Retrobox's settings for the
  Switch (console mode, ROMs, BIOS and saves on the SD card), the SD card's
  FAT32 partition mounted in /sdcard, the volume and power buttons, and the

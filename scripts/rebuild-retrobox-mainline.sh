@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Rebuild the Retrobox mainline image (variant retrobox-mainline) from scratch
 # on a developer machine: scripts/rebuild-mainline.sh for that variant. Its
-# Retrobox packages are taken from pre-releases too (--prereleases), as
-# retrobox-session-labwc's display-manager start and machine environment are
-# not in a release yet; NXD_RELEASES=stable leaves them out.
+# Retrobox packages are the pre-releases (--prereleases), unless
+# NXD_RELEASES=stable.
 #
 # Usage: scripts/rebuild-retrobox-mainline.sh [DEBS_DIR]
 

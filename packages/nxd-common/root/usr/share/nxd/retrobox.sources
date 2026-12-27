@@ -1,0 +1,16 @@
+# Retrobox's apt repository (https://github.com/RetroboxProject/apt), which has
+# nx-debian's packages too. nxd-common puts it in /etc/apt/sources.list.d.
+Types: deb
+URIs: https://retroboxproject.github.io/apt/releases
+Suites: trixie
+Components: main
+Signed-By:
+ -----BEGIN PGP PUBLIC KEY BLOCK-----
+ .
+ mDMEazAEnhYJKwYBBAHaRw8BAQdAcQRFu7CUyYlASRUUbZHJl+sldY0UWWrSpxnA
+ IMfurRq0F1JldHJvYm94IGFwdCByZXBvc2l0b3J5iJAEExYKADgWIQSkBuKwgD21
+ 1Ucqx8CSb2qyxlojewUCazAEngIbAwULCQgHAgYVCgkICwIEFgIDAQIeAQIXgAAK
+ CRCSb2qyxlojezh/AP4jbdfc1EbGiOymVG1rjqZDVs3h/Uc1dnyWlfy/cTyw1AD+
+ PqhUwsi2kVBQxyTr2pAltn/ba/IAB3y9Qd2bV96eEQ8=
+ =zlRC
+ -----END PGP PUBLIC KEY BLOCK-----

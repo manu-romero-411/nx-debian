@@ -8,9 +8,8 @@
 # (bare names, one line each), so that the three repositories need not do it
 # and retrobox-update, install.sh and the web installer verify the same way.
 # GH_TOKEN (contents: write), GITHUB_REPOSITORY and GITHUB_SHA come from the
-# workflow; UPDATE_COMMAND is the console's updater the notes name
-# (retrobox-update by default; nx-debian's is nxd-update). The same file is in the three Retrobox repositories (core,
-# overlay, console-settings) and in nx-debian: keep the copies equal.
+# workflow. The same file is in the three Retrobox repositories (core,
+# overlay, console-settings): keep the copies equal.
 #
 # The continuous release is always the tag "continuous": it is deleted and made
 # again on the new commit, so that there is one release (pre-release, so
@@ -65,7 +64,7 @@ if [[ "${mode}" == continuous ]]; then
     gh release delete continuous --repo "${repo}" --cleanup-tag --yes 2> /dev/null || true
     notes="Continuous build of ${sha::7} (version ${version}), made by every push to main."
     notes+=$'\n\n'"Not a release: it is replaced by the next push. Install it over whatever is there with"
-    notes+=" \`${UPDATE_COMMAND:-retrobox-update} --allow-prereleases\` on a console, or with the packages below."
+    notes+=" \`retrobox-update --allow-prereleases\` on a console, or with the packages below."
     gh release create continuous --repo "${repo}" --target "${sha}" --prerelease \
         --title "Continuous build (${version})" --notes "${notes}" "${files[@]}"
 elif gh release view "${tag}" --repo "${repo}" > /dev/null 2>&1; then

@@ -24,7 +24,7 @@ if [ -z "${name}" ]; then
     exit 0
 fi
 if [ ! -d "${emulators}" ]; then
-    echo "20-retrobox-emulators: warning: ${emulators} is missing (--no-releases?): no emulators installed" >&2
+    echo "20-retrobox-emulators: warning: ${emulators} is missing: no emulators installed" >&2
     rm -f "${list}"
     exit 0
 fi

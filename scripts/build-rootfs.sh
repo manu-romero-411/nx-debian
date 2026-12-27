@@ -20,10 +20,8 @@ USER_NAME=""
 USER_HASH=""
 NO_PASSWORD=0
 NO_USER=0
-NO_RELEASES=0
 NO_PRELOAD=0
-PRERELEASES=0
-RELEASES_DIR=""
+PRERELEASES="${NXD_PRERELEASES:-0}"
 DEBS_DIR=""
 
 usage() {
@@ -39,10 +37,8 @@ Usage: build-rootfs.sh [options]
   --password-hash H crypt(3) hash of the password (openssl passwd -6)
   --no-password     with --user: leave the account without a password
   --no-user         no user, even when the variant has a default one
-  --no-releases     skip the release packages the variant installs (offline)
-  --releases-dir D  use the .deb files in D instead of downloading the releases
-  --prereleases     use the newest release of each package even if it is a
-                    pre-release (by default, only releases that are not)
+  --prereleases     install the pre-releases of Retrobox (by default, its
+                    releases)
   --debs DIR        also install the .deb files in DIR (the kernel and Mesa
                     that nxd kernel and nxd mesa build, for the mainline variant)
   --no-preload      do not put in the image the content and the emulators of
@@ -65,8 +61,6 @@ while [[ $# -gt 0 ]]; do
         --password-hash) USER_HASH="${2:?--password-hash needs a value}"; shift 2 ;;
         --no-password) NO_PASSWORD=1; shift ;;
         --no-user) NO_USER=1; shift ;;
-        --no-releases) NO_RELEASES=1; shift ;;
-        --releases-dir) RELEASES_DIR="${2:?--releases-dir needs a value}"; shift 2 ;;
         --prereleases) PRERELEASES=1; shift ;;
         --debs) DEBS_DIR="${2:?--debs needs a value}"; shift 2 ;;
         --no-preload) NO_PRELOAD=1; shift ;;
@@ -201,29 +195,10 @@ dpkg_excludes_file "${VARIANT}" > "${STAGE}/nxd-excludes"
 variant_setting "${VARIANT}" NXD_MASK_UNITS | tr -s '[:space:]' '\n' | sed '/^$/d' > "${STAGE}/nxd-mask"
 variant_setting "${VARIANT}" NXD_DISABLE_UNITS | tr -s '[:space:]' '\n' | sed '/^$/d' > "${STAGE}/nxd-disable"
 
-# The packages of the variant that come from GitHub releases, not from apt.
-# Before anything is downloaded: no point in fetching packages for a build
-# that cannot run.
 if [[ "${DRY_RUN}" -eq 0 ]]; then
     need_cmd mmdebstrap "apt install mmdebstrap, or run it in a container: sudo ./nxd container build"
 fi
-RELEASE_LIST="$(variant_setting "${VARIANT}" NXD_RELEASE_LIST)"
-HAVE_DEBS=0
-if [[ -n "${RELEASE_LIST}" && "${NO_RELEASES}" -eq 0 ]]; then
-    HAVE_DEBS=1
-    if [[ -n "${RELEASES_DIR}" ]]; then
-        [[ -d "${RELEASES_DIR}" ]] || die "no such directory: ${RELEASES_DIR}"
-        compgen -G "${RELEASES_DIR}/*.deb" > /dev/null || die "no .deb files in ${RELEASES_DIR}"
-        mkdir -p "${STAGE}/nxd-debs"
-        cp "${RELEASES_DIR}"/*.deb "${STAGE}/nxd-debs/"
-        chmod 644 "${STAGE}/nxd-debs"/*.deb
-    elif [[ "${DRY_RUN}" -eq 0 ]]; then
-        FETCH_ARGS=()
-        [[ "${PRERELEASES}" -eq 0 ]] || FETCH_ARGS+=(--prereleases)
-        "${SCRIPT_DIR}/fetch-releases.sh" "${FETCH_ARGS[@]}" "${RELEASE_LIST}" "${STAGE}/nxd-debs"
-    fi
-fi
-# Local packages (--debs): installed with the release ones. A variant can
+# Local packages (--debs), installed with nx-debian's. A variant can
 # require some of them (NXD_REQUIRED_DEBS, package name globs).
 REQUIRED_DEBS="$(variant_setting "${VARIANT}" NXD_REQUIRED_DEBS)"
 if [[ -n "${DEBS_DIR}" ]]; then
@@ -240,7 +215,6 @@ if [[ -n "${DEBS_DIR}" ]]; then
         cp "${deb}" "${STAGE}/nxd-debs/"
     done
     chmod 644 "${STAGE}/nxd-debs"/*.deb
-    HAVE_DEBS=1
 fi
 if [[ -n "${REQUIRED_DEBS}" ]]; then
     read -r -a required <<< "${REQUIRED_DEBS}"
@@ -310,7 +284,6 @@ done
 # nx-debian's own packages (packages/): nxd-common and nxd-<layer> of each
 # layer that has one, built from this checkout, so the image has the files of
 # the commit it is built from.
-HAVE_DEBS=1
 if [[ "${DRY_RUN}" -eq 0 ]]; then
     PACKAGE_ARGS=(--variant "${VARIANT}")
     for layer in "${LAYERS[@]}"; do
@@ -407,6 +380,13 @@ for repo in "${APT_REPOS[@]}"; do
     copy_in_root "${STAGE}/20-nxd-${repo}.pref" /etc/apt/preferences.d
     copy_in_root "${STAGE}/nxd-${repo}.sources" /etc/apt/sources.list.d
 done
+# Retrobox's repository, the file of nxd-common: what nxd-retrobox needs comes
+# from it. The one of the pre-releases is only for the build.
+RETROBOX_SOURCES="$(printf '%q' "${NXD_ROOT}/packages/nxd-common/root/usr/share/nxd/retrobox.sources")"
+CMD+=(--customize-hook="install -m 644 ${RETROBOX_SOURCES} \"\$1/etc/apt/sources.list.d/\"")
+if [[ "${PRERELEASES}" -eq 1 ]]; then
+    CMD+=(--customize-hook="sed 's|/apt/releases|/apt/prereleases|' ${RETROBOX_SOURCES} > \"\$1/etc/apt/sources.list.d/retrobox-prereleases.sources\"")
+fi
 if [[ -s "${STAGE}/nxd-excludes" ]]; then
     # The bootstrap (apt and the essential set) goes in before any hook can
     # write a dpkg config file, so it gets the excludes as options; the file
@@ -442,15 +422,13 @@ done
 if [[ -d "${STAGE}/nxd-firmware/usr" ]]; then
     copy_in_root "${STAGE}/nxd-firmware/usr" /
 fi
-if [[ "${HAVE_DEBS}" -eq 1 ]]; then
-    # shellcheck disable=SC2016
-    CMD+=(
-        --customize-hook="copy-in ${STAGE}/nxd-debs /tmp"
-        --customize-hook="copy-in ${STAGE}/nxd-late-packages /tmp"
-        --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive sh -c "apt-get install -y --no-install-recommends /tmp/nxd-debs/*.deb \$(cat /tmp/nxd-late-packages)"'
-        --customize-hook='rm -rf "$1/tmp/nxd-debs" "$1/tmp/nxd-late-packages"'
-    )
-fi
+# shellcheck disable=SC2016
+CMD+=(
+    --customize-hook="copy-in ${STAGE}/nxd-debs /tmp"
+    --customize-hook="copy-in ${STAGE}/nxd-late-packages /tmp"
+    --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive sh -c "apt-get install -y --no-install-recommends /tmp/nxd-debs/*.deb \$(cat /tmp/nxd-late-packages)"'
+    --customize-hook='rm -rf "$1/tmp/nxd-debs" "$1/tmp/nxd-late-packages" "$1/etc/apt/sources.list.d/retrobox-prereleases.sources"'
+)
 if [[ -s "${STAGE}/nxd-mask" ]]; then
     CMD+=(--customize-hook="copy-in ${STAGE}/nxd-mask /tmp")
 fi

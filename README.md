@@ -13,7 +13,7 @@ console made of EmulationStation and RetroArch.
 Everything in the images is installed by apt, from Debian and the L4T
 repository. What nx-debian adds itself is in its own packages (`nxd-common`,
 `nxd-xfce`, `nxd-retrobox`), so a console that is already installed is
-updated with `nxd-update` instead of being flashed again.
+updated with apt instead of being flashed again.
 
 > **This is the `mainline` branch**: `main` plus two experimental variants on
 > the open graphics stack (the Linux-NX kernel and L4S's Mesa: nouveau, NVK)
@@ -141,16 +141,15 @@ Hekate is not in the installers: install or update it as you usually do.
 ## Updating
 
 ```bash
-nxd-update                       # Debian, L4T, nx-debian and Retrobox (releases)
-nxd-update --allow-prereleases   # ...including pre-releases
+retrobox-update                               # the Retrobox image
+retrobox-update --allow-prereleases           # ...with the pre-releases
+sudo apt update && sudo apt full-upgrade      # the others
 ```
 
-The console's user needs no password for it (the `nxd` group: a sudo rule and
-a polkit one).
-
-It upgrades Debian and the L4T packages, then nx-debian's packages and the
-Retrobox ones from their GitHub releases, and cleans up. Files you changed
-under `/etc` are kept. See [docs/packages.md](docs/packages.md).
+Everything comes from apt: Debian, the L4T packages, and nx-debian's and
+Retrobox's from [Retrobox's repository](https://github.com/RetroboxProject/apt),
+which the images have. EmulationStation offers the update too, and the console's
+user needs no password for it. Files you changed under `/etc` are kept. See [docs/packages.md](docs/packages.md).
 
 ---
 
@@ -184,15 +183,15 @@ sudo ./nxd container build --variant retrobox --clean       # one image
 sudo ./nxd container build                                  # every image
 ```
 
-The Retrobox packages come from their GitHub releases, only from the ones that
-are not pre-releases unless `--prereleases` is given (the newest of each,
-which is what you want while Retrobox is still gaining features). The
+The Retrobox packages come from [their apt
+repository](https://github.com/RetroboxProject/apt): the releases, or the
+pre-releases with `--prereleases`. The
 installers end up in `dist/`, with the package list of each one and a
 `SHA256SUMS`.
 
 [docs/rootfs.md](docs/rootfs.md) documents the steps (`nxd rootfs`,
 `nxd inspect`, `nxd image`), the variants and the tests;
-[docs/packages.md](docs/packages.md) nx-debian's packages and `nxd-update`;
+[docs/packages.md](docs/packages.md) nx-debian's packages and the updates;
 [docs/decisions.md](docs/decisions.md) why the images run the 4.9 kernel of
 `switch-bsp`; [docs/legacy-inventory.md](docs/legacy-inventory.md) what became
 of the old build script.

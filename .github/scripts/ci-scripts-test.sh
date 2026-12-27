@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Tests of continuous-version.sh and publish-release.sh (no GitHub: gh is a
-# stand-in that records its arguments). Same file in the three Retrobox
-# repositories and in nx-debian.
+# stand-in that records its arguments). Same file in the three repositories.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d)"
@@ -56,15 +55,10 @@ check "the sums name every file with a bare name" \
     "$(awk '{print $2}' "${WORK}/dist/SHA256SUMS" | tr '\n' ' ')" "a.deb b.rpm "
 check "the continuous release is deleted first" "$(sed -n 1p "${GH_LOG}")" \
     "release delete continuous --repo o/r --cleanup-tag --yes"
-check "the notes name the console's updater" \
-    "$(grep -c 'retrobox-update --allow-prereleases. on a console' "${GH_LOG}")" 1
 check "and made again as a pre-release on the commit" \
     "$(sed -n 2p "${GH_LOG}" | grep -c -- '--target 0123456789abcdef --prerelease')" 1
 check "with every file, SHA256SUMS included" \
     "$(tr ' ' '\n' < "${GH_LOG}" | grep -c "^${WORK}/dist/\(a.deb\|b.rpm\|SHA256SUMS\)\$")" 3
-: > "${GH_LOG}"
-UPDATE_COMMAND=nxd-update "${HERE}/publish-release.sh" continuous "${WORK}/dist" 0.7.9.2 > /dev/null || failed=1
-check "...or the one asked for" "$(grep -c 'nxd-update --allow-prereleases. on a console' "${GH_LOG}")" 1
 : > "${GH_LOG}"
 "${HERE}/publish-release.sh" tag v1.2.3 "${WORK}/dist" --prerelease > /dev/null || failed=1
 check "a new tag is created, as a pre-release when asked" \

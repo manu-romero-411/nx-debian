@@ -15,6 +15,7 @@
 
 # Logs and reports
 *.log
+/spike-report.md
 
 # Python
 __pycache__/

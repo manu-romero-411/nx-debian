@@ -3,7 +3,7 @@
 #
 # Installs the emulators named in /tmp/nxd-emulators (NXD_EMULATORS) with their
 # own installers, as the user of the image, into ~/.local/share/retrobox/emulators: the
-# installers are Retrobox's (/opt/retrobox/tools/emulators/NAME.sh -i). They
+# installers are Retrobox's (retrobox --install-emulator NAME). They
 # use apt through sudo, which the image has no use for, so what they would
 # install is installed here first: the libraries RetroArch needs are in
 # config/packages/retrobox.list, the build tools (flycast is built from source
@@ -11,7 +11,7 @@
 set -eu
 
 list=/tmp/nxd-emulators
-emulators=/opt/retrobox/tools/emulators
+retrobox=/opt/retrobox/bin/retrobox
 tools="build-essential git cmake unzip curl 7zip"
 
 [ -s "${list}" ] || { rm -f "${list}"; exit 0; }
@@ -23,34 +23,9 @@ if [ -z "${name}" ]; then
     rm -f "${list}"
     exit 0
 fi
-if [ ! -d "${emulators}" ]; then
-    echo "20-retrobox-emulators: warning: ${emulators} is missing: no emulators installed" >&2
-    rm -f "${list}"
-    exit 0
-fi
 group="$(id -gn "${name}")"
 home="$(getent passwd "${name}" | cut -d: -f6)"
 data="${home}/.local/share/retrobox"
-
-# RetroArch's installer has the buildbot's binary for aarch64 only in newer
-# releases of retrobox-core: an older one would build it from source here, for
-# the CPU that builds the image. It is left out then (Retrobox offers to
-# install it at the first start), and the build says so.
-arch="$(uname -m)"
-todo=""
-for emulator in ${names}; do
-    script="${emulators}/${emulator}.sh"
-    [ -x "${script}" ] || { echo "20-retrobox-emulators: no installer for ${emulator}" >&2; exit 1; }
-    if [ "${emulator}" = retroarch ] && [ "${arch}" = aarch64 ] \
-        && ! "${script}" -l | tr ' ' '\n' | grep -qx archive; then
-        echo "20-retrobox-emulators: warning: this retrobox-core cannot install the RetroArch binary on aarch64: RetroArch is NOT in the image" >&2
-        echo "20-retrobox-emulators: warning: build with --prereleases, or wait for a release newer than v0.7.1" >&2
-        continue
-    fi
-    todo="${todo} ${emulator}"
-done
-names="${todo}"
-[ -n "${names}" ] || { rm -f "${list}"; exit 0; }
 
 # What the build tools bring is whatever dpkg lists after and not before.
 packages_before="$(mktemp)"
@@ -105,10 +80,10 @@ for emulator in ${names}; do
     # RETROARCH_CFLAGS only matters if a source build is ever used: generic
     # ARMv8 tuned for the Switch's Cortex-A57, never -march=native, whose
     # result depends on the machine that builds the image
-    runuser -u "${name}" -- env HOME="${home}" PYTHONPATH=/opt/retrobox/lib \
+    runuser -u "${name}" -- env HOME="${home}" \
         RETROARCH_CFLAGS="-O3 -march=armv8-a -mtune=cortex-a57 -pipe" \
         CPATH="${glinc:+${glinc}/root/usr/include}" \
-        "${emulators}/${emulator}.sh" -i
+        "${retrobox}" --install-emulator "${emulator}"
     [ -d "${data}/emulators/${emulator}/app" ] \
         || { echo "20-retrobox-emulators: ${emulator} is not in ${data}/emulators" >&2; exit 1; }
 done

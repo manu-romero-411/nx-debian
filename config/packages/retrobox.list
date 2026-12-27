@@ -1,6 +1,6 @@
 # What the Retrobox variant adds to the base: the window manager and what the
-# session needs. Retrobox's own packages are not here: nxd-retrobox depends on
-# them, and they come from Retrobox's apt repository with their dependencies.
+# session needs. Retrobox is not here: its installer (install.sh --console, see
+# scripts/build-rootfs.sh) puts it, and the packages that it depends on.
 # Recommended packages are not installed, so the ones Retrobox needs to look
 # right are listed here.
 
@@ -9,10 +9,12 @@ xterm
 # The compositor of the session (vsync, the overlay over a game)
 picom
 
-# Fonts for EmulationStation and its menus, and the keep-the-screen-on hook
+# Retrobox's installer
+curl
+
+# Fonts for EmulationStation and its menus
 fontconfig
 fonts-dejavu-core
-python3-jeepney
 
 # The libraries of the buildbot's RetroArch binary (the list of
 # tools/emulators/retroarch.sh): installed here so its installer, which runs as

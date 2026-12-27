@@ -290,7 +290,8 @@ def act(action: str, overlay: str | None, screen: Screen, locked: bool = False) 
     elif action == "suspend" or not overlay:
         screen.off()
         if locked:
-            log("retrobox-power-manager is running: the lock screen comes up behind the dark screen")
+            log("retrobox-power-manager is running: "
+                "the lock screen comes up behind the dark screen")
         run(["systemctl", "suspend"] if shutil.which("systemctl") else ["loginctl", "suspend"])
 
 

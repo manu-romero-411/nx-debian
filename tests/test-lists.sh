@@ -60,10 +60,6 @@ check "retrobox has lightdm" has_line "${RETROBOX}" "lightdm"
 check_not "retrobox has no XFCE" has_line "${RETROBOX}" "xfce4-session"
 check "retrobox logs into retrobox-console-settings' Openbox session" test "$(variant_setting retrobox NXD_AUTOLOGIN_SESSION)" = "retrobox-openbox"
 RPKG="${NXD_ROOT}/packages/nxd-retrobox"
-RLIST="${RPKG}/root/usr/share/nxd/releases.d/retrobox.list"
-check "that session comes from retrobox-console-settings' releases" \
-    grep -qx 'RetroboxProject/retrobox-console-settings retrobox-console-settings retrobox-session-openbox' "${RLIST}"
-check "and so does the greeter that session depends on" grep -qx 'RetroboxProject/retrobox-greeter retrobox-greeter' "${RLIST}"
 check_not "nxd-retrobox has no session of its own any more" test -e "${RPKG}/root/usr/lib/nxd/retrobox-session"
 HOOK="${RPKG}/root/etc/retrobox/session.d/50-nxd-emulationstation"
 check "the session's step puts EmulationStation's defaults in place" test -x "${HOOK}"
@@ -72,7 +68,7 @@ check "...only if missing" grep -q '\[ -e "${frontend}/${file}" \] || cp' "${HOO
 # shellcheck disable=SC2016 # the literal text of the script
 check "the console's user gets the polkit rule" grep -q 'retrobox-polkit-rule "${user}" > /etc/polkit-1/rules.d/50-retrobox-console.rules' \
     "${NXD_ROOT}/config/hooks/retrobox/30-retrobox-polkit.sh"
-check "nxd-retrobox needs what its files run" grep -q '^Depends: nxd-common (= @VERSION@), openbox, picom, pulseaudio-utils, dosfstools' "${RPKG}/DEBIAN/control.in"
+check "nxd-retrobox needs what its files run" grep -q '^Depends: nxd-common (= @VERSION@), .*, openbox, picom, pulseaudio-utils, dosfstools' "${RPKG}/DEBIAN/control.in"
 check "the retrobox overlay is gone: its files are in nxd-retrobox" test ! -e "${NXD_ROOT}/config/overlay/retrobox"
 # shellcheck disable=SC2016 # the literal text of the script
 check "the firmware names are made by nxd-common" grep -q 'brcmfmac4356-pcie.nintendo,${model}.txt' "${NXD_ROOT}/packages/nxd-common/DEBIAN/postinst"
@@ -80,22 +76,12 @@ check "and again when a package changes the firmware" grep -qx 'interest-noawait
 check "xfce logs into XFCE" test "$(variant_setting xfce NXD_AUTOLOGIN_SESSION)" = "xfce"
 check "retrobox has a default user" test "$(variant_setting retrobox NXD_DEFAULT_USER)" = "retrobox"
 check "retrobox has a default password" test "$(variant_setting retrobox NXD_DEFAULT_PASSWORD)" = "retrobox"
-check "retrobox installs the retrobox releases" test "$(variant_setting retrobox NXD_RELEASE_LIST)" = "retrobox"
-check "retrobox-update reads the console's release list" test "$(readlink "${RPKG}/root/etc/retrobox/releases.d/retrobox.list")" = /usr/share/nxd/releases.d/retrobox.list
-check_not "retrobox-update knows nothing of nxd-update" grep -q 'system_updater' "${RPKG}/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
-# shellcheck disable=SC2016 # the literal text of the script
-check "nxd-update runs retrobox-update whole on the Retrobox image" \
-    grep -q 'RETROBOX_UPDATE_INHIBITED=1 "${RETROBOX_UPDATE}" "${flags\[@\]}"' "${NXD_ROOT}/packages/nxd-common/root/usr/bin/nxd-update"
-check "the overlay may run nxd-update as root" \
-    grep -q '<annotate key="org.freedesktop.policykit.exec.path">/usr/bin/nxd-update</annotate>' "${NXD_ROOT}/packages/nxd-common/root/usr/share/polkit-1/actions/org.nxd.update.policy"
-check "the retrobox release list names the six components" test "$(grep -c '^RetroboxProject/' "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/releases.d/retrobox.list")" -eq 6
 check "retrobox has a compositor" has_line "${RETROBOX}" picom
 check_not "picom's backend is the session's default (glx)" grep -q '^compositor' "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
 check "picom leaves a fullscreen game uncomposited" grep -qx 'unredirect = yes' "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
 check "retrobox leaves ssh on" test -z "$(variant_setting retrobox NXD_DISABLE_UNITS)"
 check "xfce has a default user" test "$(variant_setting xfce NXD_DEFAULT_USER)" = "switch"
 check "xfce keeps ssh off" grep -q 'ssh.service' <(variant_setting xfce NXD_DISABLE_UNITS)
-check "xfce has no release list" test -z "$(variant_setting xfce NXD_RELEASE_LIST)"
 check "the hostname is nintendo-switch" grep -qx 'nintendo-switch' "${NXD_ROOT}/config/overlay/common/etc/hostname"
 check "ssh is in every variant" has_line "${RETROBOX}" "openssh-server"
 check_not "xfce has no openbox" has_line "${XFCE}" "openbox"
@@ -218,7 +204,7 @@ check "a user is staged by --user" grep -q 'nxd-user' <("${NXD}" rootfs --varian
 check_not "a bad login name is refused" "${NXD}" rootfs --variant xfce --user 'Bad Name' --no-password --dry-run --output "${tmp}/out"
 check_not "--no-password needs a user" "${NXD}" rootfs --variant xfce --no-user --no-password --dry-run --output "${tmp}/out"
 check "retrobox dry run needs no prompt for its user" "${NXD}" rootfs --variant retrobox --dry-run --output "${tmp}/out" < /dev/null
-check_not "an empty --releases-dir is refused" "${NXD}" rootfs --variant retrobox --dry-run --releases-dir "${tmp}" --output "${tmp}/out"
+check_not "an empty --debs is refused" "${NXD}" rootfs --variant retrobox --dry-run --debs "${tmp}" --output "${tmp}/out"
 check "retrobox has no gamepad-as-mouse packages" test -z "$(grep -E 'joystick' <<< "${RETROBOX}" || true)"
 check "xfce has the gamepad-as-mouse packages" has_line "${XFCE}" "switch-joystick-mouse"
 check "xfce has the joystick driver" has_line "${XFCE}" "xserver-xorg-input-joystick"
@@ -359,11 +345,16 @@ check "the emulator list is copied into the image" grep -q 'nxd-emulators' <("${
 for lib in libasound2t64 libpulse0 libgl1 libegl1 libsdl2-2.0-0 libxkbcommon0 libgbm1; do
     check "retrobox has ${lib} for the RetroArch binary" has_line "${RETROBOX}" "${lib}"
 done
-check "--no-releases is accepted" "${NXD}" rootfs --variant retrobox --no-releases --dry-run --output "${tmp}/out" < /dev/null
-check "--no-user is accepted" "${NXD}" rootfs --variant retrobox --no-user --no-releases --dry-run --output "${tmp}/out" < /dev/null
+check "--no-user is accepted" "${NXD}" rootfs --variant retrobox --no-user --dry-run --output "${tmp}/out" < /dev/null
 check "--user takes the password from NXD_PASSWORD" env NXD_PASSWORD=x "${NXD}" rootfs --variant xfce --user manu --dry-run --output "${tmp}/out"
 check_not "unknown variant is refused" "${NXD}" rootfs --variant nope --dry-run --output "${tmp}/out"
-check "--prereleases is accepted by rootfs" "${NXD}" rootfs --variant retrobox --prereleases --dry-run --output "${tmp}/out" < /dev/null
+for variant in retrobox xfce; do
+    dry="$("${NXD}" rootfs --variant "${variant}" --dry-run --output "${tmp}/out" < /dev/null)"
+    check "${variant} has Retrobox's repository" grep -q 'nxd/retrobox.sources' <<< "${dry}"
+    check_not "...without the pre-releases" grep -q 'apt/prereleases' <<< "${dry}"
+    check "...but with --prereleases" grep -q 'apt/prereleases' \
+        <("${NXD}" rootfs --variant "${variant}" --prereleases --dry-run --output "${tmp}/out" < /dev/null)
+done
 check "rootfs documents --prereleases" grep -q -- '--prereleases' <("${NXD}" rootfs --help)
 check "build documents --prereleases" grep -q -- '--prereleases' <("${NXD}" build --help)
 check "the container forwards NXD_PRERELEASES" grep -q 'NXD_PRERELEASES' "${NXD_ROOT}/scripts/in-container.sh"

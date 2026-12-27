@@ -1,0 +1,4 @@
+// Installed by nxd-common: no Recommends, as the image is built: an upgrade does
+// not bring what it leaves out on purpose (flatpak, gnome-software, the
+// gamepad-as-mouse driver...).
+APT::Install-Recommends "false";

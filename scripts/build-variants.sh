@@ -38,8 +38,8 @@ Usage: sudo nxd build [options] [-- ROOTFS_OPTIONS]
   --require-hekate with --with-hekate: fail when Hekate cannot be downloaded
   --no-hekate      the default: no Hekate
   --skip-rootfs    reuse the rootfs.tar already in --output (only re-image)
-  --prereleases    use the newest release of the Retrobox packages even if it
-                   is a pre-release (by default, only releases that are not)
+  --prereleases    install the pre-releases of Retrobox (by default, its
+                   releases)
   --clean          delete each rootfs.tar once its installer is made (disk)
   -h, --help       this text
 

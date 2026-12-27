@@ -103,7 +103,6 @@ Notes:
 tests/test-lists.sh        # offline, no root
 sudo tests/integration.sh  # fake signed L4T repo, runs the spike and a rootfs
 sudo tests/image.sh        # nxd image on a hand-made rootfs
-tests/releases.sh          # fetch-releases.sh against a fake GitHub API on localhost
 .github/scripts/ci-scripts-test.sh  # the version and publishing scripts of the CI
 ```
 
@@ -259,41 +258,23 @@ tools it checks for at every start) needs `software-properties-common`, which
 Debian 13 dropped: it comes from the compat suite, with
 `python3-software-properties` (`NXD_COMPAT_PACKAGES`).
 
-## Packages from GitHub releases
+## Retrobox's apt repository
 
-Some components are not in any apt repository. A variant names a list of them
-(`NXD_RELEASE_LIST`), `<name>.list` in the `usr/share/nxd/releases.d` folder of
-one of nx-debian's packages (`packages/nxd-retrobox/root/usr/share/nxd/releases.d/retrobox.list`),
-one `owner/repo` per line (`#` comments allowed): the same list `nxd-update`
-reads on the console to update them. `scripts/fetch-releases.sh` downloads
-them before the build:
+Every image has [Retrobox's apt repository](https://github.com/RetroboxProject/apt),
+which has nx-debian's packages too: `/etc/apt/sources.list.d/retrobox.sources`,
+the file that `nxd-common` carries (`/usr/share/nxd/retrobox.sources`), added
+before anything is installed. `nxd-retrobox` depends on Retrobox's packages, so
+apt brings them from there.
 
-- the latest release that GitHub does not mark as a pre-release is used, and a
-  repository that has none stops the build. `--prereleases` (`nxd rootfs`,
-  `nxd build`, `nxd container build`, `NXD_PRERELEASES=1`, the `prereleases`
-  input of the build workflow) takes the newest release of each repository,
-  pre-release or not, never a draft: Retrobox keeps adding features, and its
-  releases lag behind until it is finished. The fetch log says which ones are
-  pre-releases, and the workflow marks the GitHub release it publishes as a
-  pre-release when it was built that way;
-- per repository it picks the `.deb` for `NXD_ARCH` (`arm64`), else the one
-  for `all`; one tagged for this Debian (`NXD_RELEASE_TAG_RE`, by default
-  `debian13` or `trixie`) wins over a generic one, other distributions' are
-  ignored, `-dbgsym` packages are never taken;
-- the release must have a `SHA256SUMS` asset, and every `.deb` is checked
-  against it; a release without one, or a mismatch, stops the build;
-- `$GITHUB_TOKEN`, if set, is sent to the API (it is forwarded into the
-  container) to avoid the anonymous rate limit.
+By default they are the releases. `--prereleases` (`nxd rootfs`, `nxd build`,
+`nxd container build`, `NXD_PRERELEASES=1`, the `prereleases` input of the build
+workflow) adds the repository of the pre-releases for the build only: the
+console stays on the releases until its user asks for more. `--debs DIR`
+installs the `.deb` files in `DIR` too, which win over the repository's.
 
-They are installed with `apt-get install --no-install-recommends` after the
-main package list, so their dependencies come from Debian. `--releases-dir D`
-uses the `.deb` files in `D` instead (offline builds, tests), and
-`--no-releases` skips them.
-
-`retrobox` installs `retrobox-core`, `retrobox-console-settings` and
-`retrobox-session-openbox` (from retrobox-console-settings' releases: not its
-labwc session), `retrobox-mangohud`, `retrobox-emulationstation` and
-`retrobox-overlay`. lightdm logs the user into the `retrobox-openbox` session
+`retrobox` installs `retrobox-core`, `retrostation`, `retrobox-overlay`,
+`retrobox-mangohud` and `retrobox-session-openbox`, which brings
+`retrobox-console-settings` and `retrobox-greeter`. lightdm logs the user into the `retrobox-openbox` session
 (`/usr/share/xsessions/retrobox-openbox.desktop`, from
 retrobox-session-openbox), which first runs the steps of
 `/etc/retrobox/session.d` (nxd-retrobox's
@@ -374,7 +355,7 @@ release is made. A release is made only if every variant built, by
 one `SHA256SUMS` for all the files, the pushed tag, and the notes GitHub
 generates from the commits since the previous release. Nothing else is needed: the
 workflow's own `GITHUB_TOKEN` creates the release and lifts the rate limit of
-the GitHub API calls (the Hekate download and the Retrobox packages).
+the GitHub API calls (the Hekate download).
 
 Adding a variant is adding `config/variants/NAME.conf`: both the matrix of the
 workflow and `nxd build` pick it up.
@@ -386,8 +367,8 @@ another repository, and is applied by the build:
 
 - `packages/nxd-common/` and `packages/nxd-<variant>/`: every file nx-debian
   adds to the system (services, the lightdm and Retrobox configuration, the
-  Openbox session, `nxd-update`...), as packages the image installs and
-  `nxd-update` keeps up to date ([packages.md](packages.md));
+  Openbox session...), as packages the image installs and
+  apt keeps up to date ([packages.md](packages.md));
 - `config/overlay/common/`: the few files that make one image that image
   (`/etc/hostname`, `/etc/hosts`, `/etc/fstab`), copied in as they are;
 - `config/hooks/*.sh`: scripts run inside the image for every variant, in name

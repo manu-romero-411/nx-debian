@@ -11,5 +11,4 @@ Description: Debian on the Nintendo Switch: the Retrobox console on mainline
  kernel and Mesa's nouveau and NVK): Retrobox in labwc
  (retrobox-session-labwc) started by LightDM, with retrobox-greeter as its
  greeter and lock screen; the DRM devices and the GPU of the session, the
- panel turned, the X server of the greeter, and the release list that
- updates the console with that session instead of Openbox's.
+ panel turned, and the X server of the greeter.

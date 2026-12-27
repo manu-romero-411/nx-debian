@@ -47,10 +47,10 @@ covers it, and the CI builds exactly what is committed.
 The files among them are packaged (`nxd-common`, `nxd-<variant>`, built from
 `packages/` by the same commit; [packages.md](packages.md)) rather than copied
 into the image loose: dpkg then knows whose they are, keeps the ones changed
-by hand, and `nxd-update` brings a fix to consoles already installed instead
-of a new flash. They are published as GitHub releases, like the Retrobox
-packages, not in an apt repository: no signing key to keep, and `nxd-update`
-already reads releases for Retrobox.
+by hand, and apt brings a fix to consoles already installed instead of a new
+flash. They are published as GitHub releases, like the Retrobox packages, and
+Retrobox's apt repository takes them from there: no signing key to keep here, and
+one updater for everything (`retrobox-update`).
 
 Reopen it if something here is wanted outside the images, for example the
 desktop pieces installed on an existing Switchroot system: then that part
@@ -63,10 +63,9 @@ Status: decided.
 Each Retrobox project says what it is in its own manifest (`component.ini`,
 retrobox-core's `components/README.md`): what it needs, what it provides, the
 daemons it runs, its settings pages and its session steps; its package installs
-it in `/usr/share/retrobox/components/<name>/` and adds its repository to
-`retrobox-update` in `/usr/share/retrobox/releases.d/`. nx-debian is not a
+it in `/usr/share/retrobox/components/<name>/`. nx-debian is not a
 component: what is the Switch's goes in `/etc/retrobox` (`retrobox.ini.d`,
-`overlay.ini`, `session.d`, `releases.d`), where it replaces or adds to what the
+`overlay.ini`, `session.d`), where it replaces or adds to what the
 components ship, and nothing of a component is copied here.
 
 - The steps in `/etc/retrobox/session.d` stay the machine's: EmulationStation's
@@ -75,11 +74,6 @@ components ship, and nothing of a component is copied here.
   components' steps (retrobox-greeter's `70-retrobox-power-manager`), by name,
   in both sessions; one of the same name here replaces a component's, a link to
   `/dev/null` turns it off.
-- `/etc/retrobox/releases.d/retrobox.list` (linked to
-  `/usr/share/nxd/releases.d/retrobox.list`) replaces retrobox-console-settings'
-  list, because the image chooses which packages it is built with (the Openbox
-  session, not the labwc one). The lists the components' packages install add
-  their repositories without it (a repository in both is read once).
 
 Candidates to move into a component, when they are wanted outside the Switch:
 

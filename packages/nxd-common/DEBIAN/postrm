@@ -5,6 +5,9 @@
 # names postinst made (they belong to no package) go too.
 set -eu
 
+# nxd-update and its rule for sudo are gone: the updates come from apt
+dpkg-maintscript-helper rm_conffile /etc/sudoers.d/nxd-update -- "$@"
+
 case "${1:-}" in
     remove)
         for unit in nxd-nvpmodel-restore.service nxd-growfs.service nxd-touch-slop.service nxd-jack.service; do

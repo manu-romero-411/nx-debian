@@ -1,112 +1,72 @@
-# nx-debian's packages and the updates
+# nx-debian's packages
 
-Every file nx-debian adds to the system (services, configuration, scripts, the
-Retrobox session...) is in a Debian package built from this repository, not
-copied into the image loose. An image installs the packages of the commit it
-is built from, and a console that is already installed gets the new ones with
-apt, without flashing again.
+All that nx-debian adds to Debian is in packages, not copied into the images. This way a console that is already installed gets
+the changes with apt, and dpkg keeps the files that its user changed.
 
-What stays out of the packages is what makes one image that image, written by
-the build: the user and its autologin (`config/hooks/20-user.sh`), the
-hostname, `/etc/hosts` and `/etc/fstab` (`config/overlay/common`), the empty
-`machine-id`, the units a variant masks or disables, the content preloaded for
-Retrobox and the emulators installed at build time.
+| Package | Installed in |
+|---|---|
+| [`nxd-common`](#nxd-common) | Every image |
+| [`nxd-xfce`](#nxd-xfce) | `xfce` |
+| [`nxd-retrobox`](#nxd-retrobox) | `retrobox` |
+| `nxd-qt6-compat` | Both. It has no files: it gives Debian's Qt 6 libraries the names that Ubuntu uses, which is what Moonlight's package asks for |
+| `nxd-retrobox-mainline` | `retrobox-mainline`: [what it changes](mainline.md#retrobox-on-mainline) |
 
-## The packages
+[How it works](internals.md) explains why most of these things are needed.
 
-| Package | What it has | Installed in |
-| --- | --- | --- |
-| `nxd-common` | Retrobox's apt repository, which has nx-debian's packages too (`/usr/share/nxd/retrobox.sources`, with the key that signs it inside: `postinst` puts it in `/etc/apt/sources.list.d` if it is not there), and no Recommends for apt (`/etc/apt/apt.conf.d/50-nxd-no-recommends`); the font of the text consoles (Terminus, regular, 8x16: its `postinst` puts it in `/etc/default/console-setup` and in debconf on the first install, so a font chosen later stays); the common locales of Europe, generated (`/usr/share/nxd/locales`: English, Spanish, Catalan, Basque, Galician, French, German, Italian, Polish, Russian, Ukrainian and Greek, in UTF-8; on every configure its `postinst` runs `/usr/lib/nxd/ensure-locales`, which uncomments or adds them in `/etc/locale.gen` and runs `locale-gen` if one is missing; locales added by hand stay, none is removed); the volume kept between starts (Switchroot's UCM profile, `/usr/share/alsa/ucm2/Tegra/tegra-snd-t210ref-mobile-rt565x/HiFi.conf`, set the speaker's and the headphones' DAC1 volume, the controls PulseAudio drives, to their maximum whenever it enabled them: `preinst` diverts it with `dpkg-divert` to `HiFi.conf.switch-alsa-ucm2`, and `postinst` writes `/usr/lib/nxd/ucm-volume`'s copy without those lines in its place, again whenever switch-alsa-ucm2 changes it: `triggers`; removing nxd-common puts Switchroot's back); the sound on the headphones while they are plugged in (in that profile the speaker and the headphones are two profiles of the card, and PulseAudio does not change it when the jack says the headphones are there: `/usr/lib/nxd/headphones`, run for every user by the user unit `nxd-headphones.service`, switches to the profile with the other output on each plug and unplug, and leaves alone a profile chosen by hand meanwhile; each output keeps its own volume; the port is debounced and the switches are rate-limited (at most one per 5 seconds) and kept in a state file in tmpfs, so a flappy port cannot flip the profile every few seconds and the unit can restart freely; a switch deferred by that limit is applied once it is over, even if no other card event comes); the jack itself (the rt5640 codec detects it only at boot: its interrupt never fires again, so the card's `Headphone Jack` stayed as it was found at boot; `/usr/lib/nxd/jack`, run as root by `nxd-jack.service`, reads bit 4 of the codec's register `0xbf` through its regmap in debugfs every half second, 1 while nothing is plugged in, and sets the machine driver's `x Jack-state` control to `HP` or `None` when it changes, which drives `Headphone Jack` and so PulseAudio's port; it does nothing where there is no rt5640 codec); the performance backend (`/usr/share/polkit-1/actions/org.nxd.nvpmodel.policy`: the user of the active session runs `nvpmodel` and `/usr/lib/nxd/nvpmodel-helper` through `pkexec` without a password, any other one needs an administrator's; `nxd-nvpmodel-restore.service` applies the saved fan mode, charge limit and panel colour mode at boot); the lightdm seat settings for the Switch (`/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf`); the firmware names the Wi-Fi/Bluetooth chip asks for (made by its `postinst`, again whenever a package changes `/usr/lib/firmware/brcm` or `/usr/lib/modules`: `triggers`); the L4T Megascript's runner for Retrobox's Ports (`/usr/lib/nxd/megascript`, which downloads the latest Megascript and runs it with its menus; the menu entry, `/usr/share/applications/L4T-Megascript.desktop`, is Switchroot's, from `switch-l4t-configs`) | every image |
-| `nxd-qt6-compat` | nothing but names: it depends on Debian's Qt 6 GUI and network libraries (`libqt6gui6`, `libqt6network6`) and provides the names Ubuntu 24.04 gives them (`libqt6gui6t64`, `libqt6network6t64`, from its Qt 6.4), as version `6.8.2+nxd`: Debian 13's libraries break those names below their own version (`6.8.2+dfsg-N`), and `6.8.2+nxd` is above all of them, which the `moonlight-qt` of Moonlight's L4T repository asks for. They are the same libraries (`libQt6Gui.so.6`, `libQt6Network.so.6`), and Qt 6 keeps them binary compatible, so that `moonlight-qt` installs and updates with apt | the images that add Moonlight's repository (its `REPO_NEEDS`: both) |
-| `nxd-xfce` | `switch-rotate` (turns the screen and the touchscreen together and remembers it: `~/.config/nxd/rotation`, put back at login by `/etc/xdg/autostart/nxd-switch-rotate.desktop`) and its launcher; `switch-sensors` (SoC temperature and fan, for the panel's genmon plugin); the performance indicator (`/usr/share/nxd/nvpmodel-indicator`: profiles, fan modes, battery charge limit; started in XFCE and in the menu); the desktop's defaults in `/etc/xdg/nxd` (theme and fonts, the two panels, default applications, MIME types), put before `/etc/xdg` in `XDG_CONFIG_DIRS` for the XFCE session (`/etc/X11/Xsession.d/55nxd-xfce`) and the user services (`/usr/lib/environment.d/60-nxd-xfce.conf`), so they win over the XFCE packages' defaults and a user's own settings win over them | `xfce` |
-| `nxd-retrobox-mainline` | Retrobox in labwc on the mainline stack (needs `nxd-retrobox`): the session's DRM devices and GPU and the panel turned (`/etc/retrobox/labwc`), LightDM's start of `retrobox-labwc` with retrobox-greeter, the greeter's X server on tegra-drm, and PipeWire's quantum of 1024 (the sound card's xruns); see [mainline.md](mainline.md#retrobox-on-mainline) | `retrobox-mainline` (branch `mainline`) |
-| `nxd-retrobox` | Retrobox itself, as dependencies that apt takes from its repository; what retrobox-session-openbox's `retrobox-openbox` session needs for the Switch (its step `/etc/retrobox/session.d/50-nxd-emulationstation`); Retrobox's settings (`/etc/retrobox/retrobox.ini.d/50-nxd.ini`); the SD card (`nxd-sdcard.service`, `/usr/sbin/nxd-sdcard`); the volume toast and the power button (`/etc/retrobox/overlay.ini`, `/etc/systemd/logind.conf.d/10-nxd-power.conf`; the buttons themselves are retrobox-session-openbox's); the Capture button of the Joy-Cons and the Pro Controller (`BTN_Z`), which takes a screenshot with retrobox-screenshot (`/usr/share/nxd/retrobox/capture-button`, started by the session's step `60-nxd-capture-button`); the power button in the session (`/usr/share/nxd/retrobox/power-button`, started by the step `61-nxd-power-button` under a `handle-power-key` and `handle-suspend-key` inhibitor (the Switch's button, `max77620_onoff`, sends `KEY_SLEEP`, logind's suspend key; its log: `~/.local/state/retrobox/logs/power-button.log`): a tap suspends, holding it 0.65 s opens the overlay's power options, `retrobox-overlay --power`; logind handles it when the session is not there); the compositor across a suspend (`/usr/lib/systemd/system-sleep/nxd-picom`: closes picom before a suspend and reopens it at the resume as the user that ran it, with its environment and invocation, but only when it was running at the suspend); the CPU governor kept in `performance`, and the GPU at the top frequency of the nvpmodel profile too (`/usr/lib/nxd/gpu-governor`, `NXD_GPU_GOVERNOR=max`: the devfreq governor `performance` where the kernel has it, otherwise `userspace` asked for the highest of `available_frequencies`, which devfreq clamps to the profile's `max_freq`; instead of L4T's `nvhost_podgov`, which lets the clock fall between frames; a pinned `min_freq` would keep a profile from lowering the ceiling; `nxd-governor.service`, enabled by a link in the package, runs `/usr/lib/nxd/cpu-governor` after `nvpmodel.service` and before any login, which is why the cores never have to ramp up when a game starts loading; `/usr/lib/systemd/system-sleep/nxd-governor` runs it again at every resume; `NXD_GOVERNOR` in `/etc/default/nxd-governor` names another governor, `no` leaves the system's own; the performance profile, `nvpmodel`, still decides the frequency the cores can reach); the SD card's reading (`/usr/lib/udev/rules.d/60-nxd-sdcard.rules` sets the read-ahead of the `mmcblk` disks to 1 MiB, Linux's default being 128 KiB; the L4T kernel's I/O scheduler is `deadline` already, so it is left alone; and `/usr/lib/sysctl.d/90-nxd-retrobox.conf` sets `vm.vfs_cache_pressure = 50`, so the card's directories stay cached longer; the update applies both to a running console); the overlay's menu at 175 % (`row_scale` in `/etc/retrobox/overlay.ini`); EmulationStation's defaults for the Switch (`/usr/share/nxd/retrobox/emulationstation`); Moonlight and the L4T Megascript in EmulationStation's Ports (`/usr/share/nxd/retrobox/ports`, copied into `/sdcard/retrobox/roms/ports` by the session's step `55-nxd-ports`, once each: the ones copied are recorded in `~/.local/state/nxd/ports-seeded`, so one the user deletes is not put back and one already there is never replaced; the Megascript runs in `xterm`) | `retrobox` |
+## `nxd-common`
 
-`packages/<name>/root/` holds the files as they go in `/`, and
-`packages/<name>/DEBIAN/` the `control.in` (its `@VERSION@` is filled in)
-and the maintainer scripts. A new variant `foo` gets its files by adding
-`packages/nxd-foo/`: the build installs `nxd-common` and `nxd-<variant>` when
-there is one.
+| | |
+|---|---|
+| `/etc/apt/` | The repository of Retrobox, which also has these packages, and which packages of Switchroot are never installed |
+| `/usr/lib/nxd/jack`, `headphones` | Notice the headphones, and send the sound there |
+| `/usr/lib/nxd/ucm-volume` | Keeps the volume between starts |
+| `/usr/lib/nxd/nvpmodel-helper` and its polkit rule | The performance, the fan and the charge of the battery, without a password for who is at the console |
+| `/usr/lib/nxd/ensure-locales` | The languages |
+| `/usr/lib/nxd/megascript` | Downloads the L4T Megascript and opens it |
+| `nxd-growfs.service` | Makes the system as big as its partition |
+| `nxd-touch-slop.service` | How much a finger can move and still be a click |
+| `/etc/lightdm/lightdm.conf.d/10-nxd-seat.conf` | Lets LightDM start on the Switch |
+| `/usr/lib/systemd/system-sleep/` | What has to be done before and after sleeping |
 
-- **Configuration files.** Everything under `/etc` is a conffile: dpkg keeps a
-  copy changed by hand when the package brings a new one (`retrobox-update` keeps
-  the old one, `--force-confold`, and dpkg leaves the new one next to it as
-  `.dpkg-dist`).
-- **Other packages' files.** A package cannot own a file another one has
-  (`/etc/xdg/xfce4/panel/default.xml` is xfce4-panel's, `xsettings.xml`
-  xfce4-settings'), so nxd-xfce's defaults live in `/etc/xdg/nxd`, a
-  configuration folder of its own that comes first.
-- **The user's files.** Nothing goes in `/etc/skel`: a package update would not
-  reach accounts that already exist. Openbox gets its configuration from the
-  session's command line, not from the home. EmulationStation's `es_input.cfg`
-  and `es_settings.cfg` are the exception: EmulationStation rewrites them, so
-  the session's step `50-nxd-emulationstation` copies the package's ones into the user's Retrobox
-  configuration only when the user has none, and they are the user's from then on.
-- **Services.** `nxd-sdcard.service` is enabled on the first install, the way
-  debhelper does it (`deb-systemd-helper`): an upgrade keeps it disabled if it
-  was disabled by hand.
+When it is installed it also sets the font of the consoles, and links the firmware of the Wi-Fi with the names that the driver
+looks for.
 
-## Building them
+## `nxd-xfce`
 
-```
-./nxd debs dist                       # every package, into dist/
-./nxd debs --variant retrobox dist    # nxd-common and nxd-retrobox
-./nxd debs --version 1.2.0 dist       # a given version
-./nxd debs --print-version            # the version they would get
-```
+| | |
+|---|---|
+| `switch-rotate` | Turns the screen and the touch at once, and remembers it |
+| `switch-sensors` | The temperature and the fan, for the panel |
+| `/usr/share/nxd/nvpmodel-indicator` | The performance, in the panel |
+| `/etc/xdg/nxd` | How the desktop is by default: theme, panels, programs. It goes before the one of XFCE and after the one of the user |
 
-No root needed: `dpkg-deb` makes the files belong to root. The version is the
-one of a continuous build, the rule of the Retrobox repositories
-(`.github/scripts/continuous-version.sh`): the last release's, from the
-highest `vX.Y` or `vX.Y.Z` tag (a missing patch is 0, no tag at all is
-`0.0.0`), with the UTC time of the build as one more number
-(`0.7.9.20261127093012`): above that release, below the next one
-(`0.7.10`, `0.8.0`), and each build above the one before. Digits and dots
-only, as GitHub rewrites any other character in an asset's name. A release
-gets the version of its tag (`--version`). The files get the commit's date. `nxd rootfs` (and so `nxd build`) builds them for the variant
-and installs them with the Retrobox packages; `nxd container` works out the
-version outside the container, which has no git (`NXD_PACKAGE_VERSION`
-overrides it).
+## `nxd-retrobox`
 
-## Where they are published
+It depends on the packages of Retrobox, so installing it brings all of them.
 
-On GitHub, the same way as the Retrobox repositories (`.github/scripts` are
-copies of theirs: keep them equal):
+| | |
+|---|---|
+| `/etc/retrobox/` | Retrobox's settings for the Switch, and its steps when the session starts (`session.d`) |
+| `nxd-sdcard.service` | Finds the partition of the SD card with the games and mounts it in `/sdcard` |
+| `nxd-governor.service` | The processor and the graphics at the top speed of the profile |
+| `/usr/share/nxd/retrobox/power-button`, `capture-button` | What those buttons do |
+| `/usr/share/nxd/retrobox/emulationstation` | The controller and the size of the letters of the menus, copied the first time only |
+| `/usr/share/nxd/retrobox/ports` | Moonlight and the Megascript, in the *Ports* of the menu |
+| `/usr/lib/sysctl.d/`, `/usr/lib/udev/rules.d/` | Reading the SD card faster |
 
-- **Every push to `main`** (`.github/workflows/packages.yml`): the
-  continuous pre-release, tag `continuous`, deleted and made again on the new
-  commit (one release, never offered by `/releases/latest`), with the `.deb`
-  files of the continuous version and their `SHA256SUMS`.
-- **Every `vX.Y` or `vX.Y.Z` tag pushed** (`build.yml`): the release of that
-  tag, with the installers, the packages of its version and `SHA256SUMS`; only
-  `vX.Y` and `vX.Y.0` are full releases, any other `vX.Y.Z` is a
-  pre-release. A manual run of `build.yml` only builds (the installers stay as
-  artifacts for 14 days).
+## Changing them
 
-[Retrobox's apt repository](https://github.com/RetroboxProject/apt) takes them
-from there once a day, or when its `publish` workflow is run: the releases, and
-the pre-releases in another one.
+`packages/<name>/root/` has the files as they go in `/`, and `packages/<name>/DEBIAN/` the rest of the package. A folder
+`packages/nxd-<name>` is installed by itself in the image `<name>`.
 
-## Updating
+- What is in `/etc` belongs to the user once it is changed: dpkg keeps it, and leaves the new one next to it.
+- Nothing goes in `/etc/skel`: an update would not reach the users that already exist.
+- A file of another package cannot be in one of these. That is why XFCE's settings have a folder of their own.
 
-Everything comes from apt: Debian, the L4T packages (the pins of
-`/etc/apt/preferences.d` decide which comes from where), Moonlight, and, from
-Retrobox's repository, Retrobox and nx-debian's packages. On the Retrobox image,
-`retrobox-update` (retrobox-console-settings') runs apt and Flatpak with no
-questions nor password, as EmulationStation's *Updates* does, and
-`retrobox-update --allow-prereleases` adds the pre-releases. On any other,
-`sudo apt update && sudo apt full-upgrade`; the pre-releases are one more file:
-
-```sh
-sed 's|/apt/releases|/apt/prereleases|' /etc/apt/sources.list.d/retrobox.sources |
-    sudo tee /etc/apt/sources.list.d/retrobox-prereleases.sources
+```bash
+./nxd debs dist                       # all of them. It does not need root
+./nxd debs --variant retrobox dist    # the ones of an image
 ```
 
-Switchroot's `nintendo-switch-meta` is `Essential: yes`, so any `apt-get
-dist-upgrade` would install it and its dependencies (the set of Switchroot's
-Ubuntu images: flatpak, gnome-software, the gamepad-as-mouse driver, a second
-source for the L4T repository...). nxd-common pins it, and `switch-l4t-repo`,
-below zero (`/etc/apt/preferences.d/50-nxd-no-l4t-meta.pref`), so apt never
-installs them. Like the build, apt installs no Recommends either.
-
-`tests/packages.sh` checks what the packages have.
+Their version is the one of the last release and the date, `0.1.0.20261227093012`: newer than that release, and older than the
+next one.

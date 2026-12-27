@@ -8,7 +8,7 @@
 # comes from, and (with --contents) which L4T package ships what.
 #
 # Needs apt only: no root, no chroot, no emulation, so it also runs natively
-# in an arm64 container on an arm64 machine. See docs/rootfs.md.
+# in an arm64 container on an arm64 machine. See docs/building.md.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

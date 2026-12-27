@@ -81,7 +81,7 @@ Status: decided.
 The changes the images need (configuration files, hooks, scripts, the pieces of
 the desktop that were in the `switchroot-xfce` package) are kept in this
 repository (`packages/`, `config/overlay/`, `config/hooks/`, `config/variants/`; see
-[rootfs.md](rootfs.md#patches-live-in-this-repository)), not in a separate
+[building.md](building.md#changing-an-image)), not in a separate
 repository. One place to change, one commit for a change and the test that
 covers it, and the CI builds exactly what is committed.
 

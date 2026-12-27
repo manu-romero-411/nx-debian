@@ -1,18 +1,13 @@
 #!/bin/sh
 # Run by retrobox-openbox-session (retrobox-session-openbox) at every start,
-# before Openbox: the defaults of EmulationStation for the Switch (its pad, the
-# Nintendo button layout, the text size) are put in the user's Retrobox
-# configuration when they are not there yet. EmulationStation rewrites those
-# files, so they are the user's from then on.
+# before Openbox: the Switch's pad is put in the user's Retrobox configuration
+# when there is none yet. EmulationStation rewrites that file, so it is the
+# user's from then on. (Its settings are in /etc/retrobox/retrostation.cfg.d.)
 set -eu
 
-share=/usr/share/nxd/retrobox
 # Retrobox's user configuration: $XDG_CONFIG_HOME/retrobox, nothing else
 base="${XDG_CONFIG_HOME:-}"
 case "${base}" in /*) ;; *) base="${HOME}/.config" ;; esac
-config="${base}/retrobox"
-frontend="${config}/frontend/.emulationstation"
+frontend="${base}/retrobox/frontend/.emulationstation"
 mkdir -p "${frontend}"
-for file in es_input.cfg es_settings.cfg; do
-    [ -e "${frontend}/${file}" ] || cp "${share}/emulationstation/${file}" "${frontend}/${file}"
-done
+[ -e "${frontend}/es_input.cfg" ] || cp /usr/share/nxd/retrobox/emulationstation/es_input.cfg "${frontend}/es_input.cfg"

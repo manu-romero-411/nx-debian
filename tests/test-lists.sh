@@ -400,13 +400,12 @@ done
 check "--no-user is accepted" "${NXD}" rootfs --variant retrobox --no-user --dry-run --output "${tmp}/out" < /dev/null
 check "--user takes the password from NXD_PASSWORD" env NXD_PASSWORD=x "${NXD}" rootfs --variant xfce --user manu --dry-run --output "${tmp}/out"
 check_not "unknown variant is refused" "${NXD}" rootfs --variant nope --dry-run --output "${tmp}/out"
-for variant in retrobox xfce; do
-    dry="$("${NXD}" rootfs --variant "${variant}" --dry-run --output "${tmp}/out" < /dev/null)"
-    check "${variant} has Retrobox's repository" grep -q 'nxd/retrobox.sources' <<< "${dry}"
-    check_not "...without the pre-releases" grep -q 'apt/prereleases' <<< "${dry}"
-    check "...but with --prereleases" grep -q 'apt/prereleases' \
-        <("${NXD}" rootfs --variant "${variant}" --prereleases --dry-run --output "${tmp}/out" < /dev/null)
-done
+dry="$("${NXD}" rootfs --variant retrobox --dry-run --output "${tmp}/out" < /dev/null)"
+check "retrobox has Retrobox's installer run" grep -q 'install.sh.*--console.*openbox' <<< "${dry}"
+check_not "...without the pre-releases" grep -q -- '--prerelease' <<< "${dry}"
+check "...but with --prereleases" grep -q -- '--prerelease' \
+    <("${NXD}" rootfs --variant retrobox --prereleases --dry-run --output "${tmp}/out" < /dev/null)
+check_not "xfce has no Retrobox" grep -q -- '--console' <("${NXD}" rootfs --variant xfce --dry-run --output "${tmp}/out" < /dev/null)
 check "rootfs documents --prereleases" grep -q -- '--prereleases' <("${NXD}" rootfs --help)
 check "build documents --prereleases" grep -q -- '--prereleases' <("${NXD}" build --help)
 check "the container forwards NXD_PRERELEASES" grep -q 'NXD_PRERELEASES' "${NXD_ROOT}/scripts/in-container.sh"

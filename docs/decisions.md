@@ -88,9 +88,9 @@ covers it, and the CI builds exactly what is committed.
 The files among them are packaged (`nxd-common`, `nxd-<variant>`, built from
 `packages/` by the same commit; [packages.md](packages.md)) rather than copied
 into the image loose: dpkg then knows whose they are, keeps the ones changed
-by hand, and apt brings a fix to consoles already installed instead of a new
-flash. They are published as GitHub releases, like the Retrobox packages, and
-Retrobox's apt repository takes them from there: no signing key to keep here, and
+by hand, and an update brings a fix to consoles already installed instead of a
+new flash. They are published as GitHub releases, like Retrobox, and its
+installer takes them from there: no repository and no signing key to keep, and
 one updater for everything (`retrobox-update`).
 
 Reopen it if something here is wanted outside the images, for example the

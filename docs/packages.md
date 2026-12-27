@@ -1,7 +1,7 @@
 # nx-debian's packages
 
 All that nx-debian adds to Debian is in packages, not copied into the images. This way a console that is already installed gets
-the changes with apt, and dpkg keeps the files that its user changed.
+[the changes](using.md#updating-it), and dpkg keeps the files that its user changed.
 
 | Package | Installed in |
 |---|---|
@@ -17,7 +17,7 @@ the changes with apt, and dpkg keeps the files that its user changed.
 
 | | |
 |---|---|
-| `/etc/apt/` | The repository of Retrobox, which also has these packages, and which packages of Switchroot are never installed |
+| `/etc/apt/` | Which packages of Switchroot are never installed |
 | `/usr/lib/nxd/jack`, `headphones` | Notice the headphones, and send the sound there |
 | `/usr/lib/nxd/ucm-volume` | Keeps the volume between starts |
 | `/usr/lib/nxd/nvpmodel-helper` and its polkit rule | The performance, the fan and the charge of the battery, without a password for who is at the console |
@@ -42,11 +42,12 @@ looks for.
 
 ## `nxd-retrobox`
 
-It depends on the packages of Retrobox, so installing it brings all of them.
+It goes over Retrobox, which its installer puts in the image (`install.sh --console`), and needs one of its sessions.
 
 | | |
 |---|---|
 | `/etc/retrobox/` | Retrobox's settings for the Switch, the ones of its menu (`retrostation.cfg.d`: the buttons and the size of the letters), and its steps when the session starts (`session.d`) |
+| `/etc/retrobox/releases.d/nx-debian.list` | Has Retrobox's installer update these packages too, from the releases of this repository |
 | `nxd-sdcard.service` | Finds the partition of the SD card with the games and mounts it in `/sdcard` |
 | `nxd-governor.service` | The processor and the graphics at the top speed of the profile |
 | `/usr/share/nxd/retrobox/power-button`, `capture-button` | What those buttons do |

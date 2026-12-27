@@ -66,17 +66,19 @@ An update keeps what you change in them.
 - **Onboard**, the on-screen keyboard, is in the menu.
 - A touch is a click. Without this, a finger that moves a little would be a drag. `/etc/default/nxd-touch-slop` says how much.
 
-## The versions in development
+## Updating it
 
-They are in one more repository. In `retrobox`:
+In `retrobox`, *Updates* in its menus updates everything: Debian, Retrobox and nx-debian's packages. Or, in a terminal:
 
 ```bash
-retrobox-update --allow-prereleases
+retrobox-update
+retrobox-update --allow-prereleases     # and, from now on, the versions in development
 ```
 
-In `xfce`:
+In `xfce`, apt updates Debian, and this nx-debian's packages, from the last release:
 
 ```bash
-sed 's|/apt/releases|/apt/prereleases|' /etc/apt/sources.list.d/retrobox.sources |
-    sudo tee /etc/apt/sources.list.d/retrobox-prereleases.sources
+url=https://github.com/manu-romero-411/nx-debian/releases/latest/download
+cd "$(mktemp -d)" && curl -fsSL "$url/SHA256SUMS" | grep -oE 'nxd-(common|xfce|qt6-compat)_.*\.deb' |
+    while read -r deb; do curl -fsSLO "$url/$deb"; done && sudo apt install ./*.deb
 ```

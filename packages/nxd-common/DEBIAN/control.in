@@ -12,6 +12,4 @@ Description: Debian on the Nintendo Switch: files of every image
  names its Wi-Fi/Bluetooth chip asks for, the performance backend (a polkit
  policy so that the user at the console can change the nvpmodel profile, the
  fan mode and the charge limit through pkexec, and the service that applies
- the saved ones at boot), the common locales of Europe, generated, and
- Retrobox's apt repository, which brings the updates of these packages and
- Retrobox's.
+ the saved ones at boot), and the common locales of Europe, generated.

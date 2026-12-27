@@ -128,7 +128,7 @@ jobs:
           pattern: image-*
           merge-multiple: true
           path: dist
-      - name: nx-debian's packages of that version (for Retrobox's apt repository)
+      - name: nx-debian's packages of that version (the consoles update them from there)
         env:
           TAG: ${{ github.ref_name }}
         run: ./nxd debs --version "${TAG#v}" dist

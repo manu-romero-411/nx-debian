@@ -19,7 +19,7 @@ container mounts file systems. In Debian it can be done without a container, wit
 | | |
 |---|---|
 | `nxd debs` | Builds [nx-debian's packages](packages.md) |
-| `nxd rootfs` | Makes the system, with `mmdebstrap` and apt, and runs the hooks in it |
+| `nxd rootfs` | Makes the system, with `mmdebstrap` and apt, puts Retrobox in it with [its installer](https://github.com/RetroboxProject/retrobox-core/blob/main/docs/install.md), and runs the hooks |
 | `nxd inspect` | Says what is inside: what takes the most space, who asked for each package (`--why`), what starts |
 | `nxd image` | Makes the installer: the system in parts that fit in FAT32, and the boot files of Switchroot |
 
@@ -28,7 +28,7 @@ Useful options:
 | | |
 |---|---|
 | `--prereleases` | The versions in development of Retrobox |
-| `--debs DIR` | Install also the packages of a folder, for example your own Retrobox |
+| `--debs DIR` | Install also the packages of a folder, for example the ones that you changed |
 | `--user NAME` | Another user. The password is asked, or taken from `$NXD_PASSWORD` or `--password-hash` |
 | `--no-preload` | Without RetroArch or the themes: much quicker. They can be installed later in the console |
 | `--with-hekate` | Hekate, too, in the installer |
@@ -74,6 +74,5 @@ sudo tests/image.sh          # the installer
 | `packages.yml` | Each push to `main` | The packages, in the pre-release `continuous` |
 | `build.yml` | A tag `vX.Y` or `vX.Y.Z` | The images and the packages, in the release of that tag. By hand, it only builds |
 
-`vX.Y` and `vX.Y.0` are releases, and any other `vX.Y.Z` a pre-release. [Retrobox's
-repository](https://github.com/RetroboxProject/apt) takes the packages from both. GitHub does not take files of 2 GiB or more, so
-the build warns if an installer gets there.
+`vX.Y` and `vX.Y.0` are releases, and any other `vX.Y.Z` a pre-release. The consoles
+update their packages from both. GitHub does not take files of 2 GiB or more, so the build warns if an installer gets there.

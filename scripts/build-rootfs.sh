@@ -380,13 +380,6 @@ for repo in "${APT_REPOS[@]}"; do
     copy_in_root "${STAGE}/20-nxd-${repo}.pref" /etc/apt/preferences.d
     copy_in_root "${STAGE}/nxd-${repo}.sources" /etc/apt/sources.list.d
 done
-# Retrobox's repository, the file of nxd-common: what nxd-retrobox needs comes
-# from it. The one of the pre-releases is only for the build.
-RETROBOX_SOURCES="$(printf '%q' "${NXD_ROOT}/packages/nxd-common/root/usr/share/nxd/retrobox.sources")"
-CMD+=(--customize-hook="install -m 644 ${RETROBOX_SOURCES} \"\$1/etc/apt/sources.list.d/\"")
-if [[ "${PRERELEASES}" -eq 1 ]]; then
-    CMD+=(--customize-hook="sed 's|/apt/releases|/apt/prereleases|' ${RETROBOX_SOURCES} > \"\$1/etc/apt/sources.list.d/retrobox-prereleases.sources\"")
-fi
 if [[ -s "${STAGE}/nxd-excludes" ]]; then
     # The bootstrap (apt and the essential set) goes in before any hook can
     # write a dpkg config file, so it gets the excludes as options; the file
@@ -407,6 +400,15 @@ CMD+=(
     --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive sh -c "apt-get install -y --no-install-recommends \$(cat /tmp/nxd-packages)"'
     --customize-hook='rm -f "$1/tmp/nxd-packages"'
 )
+# Retrobox, with its own installer, in the variants that log into one of its
+# sessions. Before nx-debian's packages, which configure it. The pre-releases
+# are only for the build: the console goes on with the releases.
+SESSION="$(variant_setting "${VARIANT}" NXD_AUTOLOGIN_SESSION)"
+if [[ "${SESSION}" == retrobox-* ]]; then
+    INSTALL="set -o pipefail; curl -fsSL ${NXD_RETROBOX_INSTALLER} | bash -s -- --console ${SESSION#retrobox-}"
+    [[ "${PRERELEASES}" -eq 0 ]] || INSTALL+=" --prerelease && rm -f /etc/retrobox/prereleases"
+    CMD+=(--customize-hook="chroot \"\$1\" bash -c $(printf '%q' "${INSTALL}")")
+fi
 # The files that make this image this image (hostname, fstab...):
 # config/overlay/common, then config/overlay/<layer> of each layer of the
 # variant that has one, copied into /. Every other file is in nx-debian's
@@ -427,7 +429,7 @@ CMD+=(
     --customize-hook="copy-in ${STAGE}/nxd-debs /tmp"
     --customize-hook="copy-in ${STAGE}/nxd-late-packages /tmp"
     --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive sh -c "apt-get install -y --no-install-recommends /tmp/nxd-debs/*.deb \$(cat /tmp/nxd-late-packages)"'
-    --customize-hook='rm -rf "$1/tmp/nxd-debs" "$1/tmp/nxd-late-packages" "$1/etc/apt/sources.list.d/retrobox-prereleases.sources"'
+    --customize-hook='rm -rf "$1/tmp/nxd-debs" "$1/tmp/nxd-late-packages"'
 )
 if [[ -s "${STAGE}/nxd-mask" ]]; then
     CMD+=(--customize-hook="copy-in ${STAGE}/nxd-mask /tmp")

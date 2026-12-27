@@ -783,18 +783,11 @@ check "the same version as the CI's" \
 check "outside git: 0.0.0 and the time" \
     test "$(NXD_ROOT="${tmp}/debs" NXD_BUILD_STAMP=20261127093012 "${BUILD}" --print-version)" = 0.0.0.20261127093012
 
-## the updates: apt, with Retrobox's repository ---------------------------------
-RETROBOX_SOURCES="${CPKG}/root/usr/share/nxd/retrobox.sources"
-mkdir -p "${tmp}/sources"
-cp "${RETROBOX_SOURCES}" "${tmp}/sources/"
-check "nxd-common has Retrobox's apt repository, which apt can read" \
-    grep -q "^'https://retroboxproject.github.io/apt/releases/dists/trixie/InRelease' " \
-    <(apt-get update --print-uris -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="${tmp}/sources")
-gpg --homedir "$(mktemp -d -p "${tmp}")" --batch --show-keys --with-colons \
-    <(sed -n '/^Signed-By:/,$ { /^Signed-By:/d; s/^ //; s/^\.$//; p }' "${RETROBOX_SOURCES}") > "${tmp}/key" 2> /dev/null || true
-check "...with its key" grep -qx 'fpr:::::::::A406E2B0803DB5D5472AC7C0926F6AB2C65A237B:' "${tmp}/key"
-check "nxd-retrobox brings Retrobox from it" \
-    grep -qE 'retrobox-core \(>= [0-9.]+\), retrostation \(>= [0-9.]+\), retrobox-overlay \(>= [0-9.]+\), retrobox-mangohud, retrobox-session-openbox \| retrobox-session-labwc' <<< "$(dpkg-deb -f "${RETRO}" Depends)"
+## the updates -------------------------------------------------------------------
+check "Retrobox's installer updates nx-debian's packages in the consoles" \
+    grep -qx 'manu-romero-411/nx-debian nxd-common' <(dpkg-deb --fsys-tarfile "${RETRO}" | tar -xO ./etc/retrobox/releases.d/nx-debian.list)
+check_not "no package needs the ones of Retrobox that are not published as such" \
+    grep -qE 'retrobox-core|retrostation|retrobox-overlay|retrobox-mangohud' "${NXD_ROOT}"/packages/*/DEBIAN/control.in
 
 PIN="${NXD_ROOT}/packages/nxd-common/root/etc/apt/preferences.d/50-nxd-no-l4t-meta.pref"
 check "Switchroot's essential metapackage is never installed" grep -qx 'Package: nintendo-switch-meta switch-l4t-repo' "${PIN}"

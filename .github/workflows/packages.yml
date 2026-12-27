@@ -5,10 +5,10 @@ name: Packages
 #
 # * a push to main or mainline publishes the continuous pre-release (tag "continuous", made
 #   again on each push): version <last release>.<UTC time>, which installs over
-#   the last release and over the previous build; Retrobox's apt repository of the
-#   pre-releases takes it;
+#   the last release and over the previous build. The consoles with the
+#   pre-releases on take it (retrobox-update);
 # * a v* tag publishes a release (build.yml: the installers and the packages of
-#   its version), which the one of the releases takes;
+#   its version), which the other ones take;
 # * run by hand, it only builds.
 on:
   push:

@@ -62,9 +62,9 @@ check "retrobox logs into retrobox-console-settings' Openbox session" test "$(va
 RPKG="${NXD_ROOT}/packages/nxd-retrobox"
 check_not "nxd-retrobox has no session of its own any more" test -e "${RPKG}/root/usr/lib/nxd/retrobox-session"
 HOOK="${RPKG}/root/etc/retrobox/session.d/50-nxd-emulationstation"
-check "the session's step puts EmulationStation's defaults in place" test -x "${HOOK}"
+check "the session's step puts the Switch's pad in place" test -x "${HOOK}"
 # shellcheck disable=SC2016 # the literal text of the script
-check "...only if missing" grep -q '\[ -e "${frontend}/${file}" \] || cp' "${HOOK}"
+check "...only if missing" grep -q '\[ -e "${frontend}/es_input.cfg" \] || cp' "${HOOK}"
 # shellcheck disable=SC2016 # the literal text of the script
 check "the console's user gets the polkit rule" grep -q 'retrobox-polkit-rule "${user}" > /etc/polkit-1/rules.d/50-retrobox-console.rules' \
     "${NXD_ROOT}/config/hooks/retrobox/30-retrobox-polkit.sh"
@@ -219,7 +219,7 @@ check "console_mode is in the [core] section" \
     awk '/^\[/{section=$0} /^console_mode = true/{found=(section=="[core]")} END{exit !found}' \
     "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"
 check "retrobox confirms with the east button, as Nintendo pads do" grep -q 'name="InvertButtons" value="true"' \
-    "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg"
+    "${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrostation.cfg.d/50-nxd.cfg"
 ESIN="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_input.cfg"
 check "retrobox ships a configured keyboard, so ES never asks for one" grep -q 'deviceName="Keyboard" deviceGUID="-1"' "${ESIN}"
 check "retrobox ships the Switch Lite pad with Home as the hotkey" \
@@ -311,7 +311,7 @@ check "...and leaves alone a user who has no compositor unit running" bash -c '
     PATH="${tmp}/bin:${PATH}" NXD_PICOM_STATE_DIR="${tmp}/state" NXD_PICOM_RUNTIME_DIR="${tmp}/run" \
         bash -c "${PMHOOK} pre && ${PMHOOK} post && [ ! -e ${tmp}/started ] && [ ! -e ${tmp}/systemctl.log ]"
 ' _ "${PMHOOK}"
-ESSET="${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg"
+ESSET="${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrostation.cfg.d/50-nxd.cfg"
 check "the theme's text is 125 %, for a small screen" grep -q 'name="FontScale" value="1.25"' "${ESSET}"
 check "the menus' text is 125 %" grep -q 'name="MenuFontScale" value="1.25"' "${ESSET}"
 RBINI="${NXD_ROOT}/packages/nxd-retrobox/root/etc/retrobox/retrobox.ini.d/50-nxd.ini"

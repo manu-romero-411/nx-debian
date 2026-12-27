@@ -313,7 +313,11 @@ check "the step is in the package, executable" \
 scale_dir="$(mktemp -d "${tmp}/scale.XXXXXX")"
 ES_CFG="${scale_dir}/home/.config/retrobox/frontend/.emulationstation/es_settings.cfg"
 mkdir -p "${scale_dir}/bin" "$(dirname "${ES_CFG}")"
-cp "${NXD_ROOT}/packages/nxd-retrobox/root/usr/share/nxd/retrobox/emulationstation/es_settings.cfg" "${ES_CFG}"
+GAMES_INI="${scale_dir}/home/.config/retrobox/games.ini"
+SCALE_INI="${GAMES_INI}.d/20-nxd-scale.ini"
+# a console from before games.ini.d, whose options Retrostation may have moved already
+printf '<config>\n\t<string name="Language" value="es_ES" />\n\t<string name="global.retroarch.menu_scale_factor" value="1.5" />\n</config>\n' > "${ES_CFG}"
+printf '[global]\nretroarch.video_font_size = 24.000000\nsmooth = 1\n' > "${GAMES_INI}"
 printf '#!/bin/sh\ncat >> "%s/calls"\n' "${scale_dir}" > "${scale_dir}/bin/xrdb"
 printf '#!/bin/sh\necho "wlr-randr $*" >> "%s/calls"\n' "${scale_dir}" > "${scale_dir}/bin/wlr-randr"
 chmod +x "${scale_dir}/bin/xrdb" "${scale_dir}/bin/wlr-randr"
@@ -326,17 +330,19 @@ run_scale() { # SESSION SCALE: the step with fake xrdb and wlr-randr
 }
 check "Openbox at 150 %: Xft.dpi is 144" grep -qx 'Xft.dpi: 144' <<< "$(run_scale openbox 1.5)"
 check "...and RetroArch's menu is 1.5 times bigger" \
-    grep -q 'name="global.retroarch.menu_scale_factor" value="1.5"' "${ES_CFG}"
-check "...and its on-screen text, 24" grep -q 'name="global.retroarch.video_font_size" value="24.000000"' "${ES_CFG}"
+    grep -qx 'retroarch.menu_scale_factor = 1.5' "${SCALE_INI}"
+check "...and its on-screen text, 24" grep -qx 'retroarch.video_font_size = 24.000000' "${SCALE_INI}"
+check "...for every game" grep -qx '\[global\]' "${SCALE_INI}"
+check "the ones of before, which would go first, are taken out" bash -c "! grep -q 'retroarch' '${ES_CFG}' '${GAMES_INI}'"
+check "...and nothing else" bash -c "grep -q 'es_ES' '${ES_CFG}' && grep -qx 'smooth = 1' '${GAMES_INI}'"
 check "at 125 %: Xft.dpi is 120" grep -qx 'Xft.dpi: 120' <<< "$(run_scale openbox 1.25)"
 check "...the two RetroArch settings are replaced, not added" \
-    test "$(grep -c 'global.retroarch' "${ES_CFG}")" = 2
-check "the other settings of EmulationStation are left alone" grep -q 'name="MenuFontScale" value="1.25"' "${ES_CFG}"
+    test "$(grep -c '^retroarch' "${SCALE_INI}")" = 2
 check "labwc: the panel's output is scaled" \
     grep -qx 'wlr-randr --output DSI-1 --scale 1.5' <<< "$(run_scale labwc 1.5)"
 check "1 is off: the output is not touched" test -z "$(run_scale labwc 1)"
 run_scale openbox 1 > /dev/null
-check "...Openbox's too" bash -c "! grep -q 'global.retroarch' '${ES_CFG}'"
+check "...Openbox's too" test ! -e "${SCALE_INI}"
 check "a value that is not a number is 1" grep -qx 'Xft.dpi: 96' <<< "$(run_scale openbox abc)"
 
 ## the screen goes dark as soon as a suspend starts
@@ -789,7 +795,7 @@ gpg --homedir "$(mktemp -d -p "${tmp}")" --batch --show-keys --with-colons \
     <(sed -n '/^Signed-By:/,$ { /^Signed-By:/d; s/^ //; s/^\.$//; p }' "${RETROBOX_SOURCES}") > "${tmp}/key" 2> /dev/null || true
 check "...with its key" grep -qx 'fpr:::::::::A406E2B0803DB5D5472AC7C0926F6AB2C65A237B:' "${tmp}/key"
 check "nxd-retrobox brings Retrobox from it" \
-    grep -q 'retrobox-core, retrostation, retrobox-overlay, retrobox-mangohud, retrobox-session-openbox | retrobox-session-labwc' <<< "$(dpkg-deb -f "${RETRO}" Depends)"
+    grep -qE 'retrobox-core \(>= [0-9.]+\), retrostation \(>= [0-9.]+\), retrobox-overlay \(>= [0-9.]+\), retrobox-mangohud, retrobox-session-openbox \| retrobox-session-labwc' <<< "$(dpkg-deb -f "${RETRO}" Depends)"
 
 PIN="${NXD_ROOT}/packages/nxd-common/root/etc/apt/preferences.d/50-nxd-no-l4t-meta.pref"
 check "Switchroot's essential metapackage is never installed" grep -qx 'Package: nintendo-switch-meta switch-l4t-repo' "${PIN}"

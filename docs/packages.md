@@ -46,11 +46,11 @@ It depends on the packages of Retrobox, so installing it brings all of them.
 
 | | |
 |---|---|
-| `/etc/retrobox/` | Retrobox's settings for the Switch, and its steps when the session starts (`session.d`) |
+| `/etc/retrobox/` | Retrobox's settings for the Switch, the ones of its menu (`retrostation.cfg.d`: the buttons and the size of the letters), and its steps when the session starts (`session.d`) |
 | `nxd-sdcard.service` | Finds the partition of the SD card with the games and mounts it in `/sdcard` |
 | `nxd-governor.service` | The processor and the graphics at the top speed of the profile |
 | `/usr/share/nxd/retrobox/power-button`, `capture-button` | What those buttons do |
-| `/usr/share/nxd/retrobox/emulationstation` | The controller and the size of the letters of the menus, copied the first time only |
+| `/usr/share/nxd/retrobox/emulationstation` | The controller, copied the first time only |
 | `/usr/share/nxd/retrobox/ports` | Moonlight and the Megascript, in the *Ports* of the menu |
 | `/usr/lib/sysctl.d/`, `/usr/lib/udev/rules.d/` | Reading the SD card faster |
 
